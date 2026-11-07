@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { deleteTemplate, listTemplates } from '../../services/templateService'
 import { STARTER_DOCS } from '../../constants/docTemplates'
-import { EXPIRY_UNITS } from '../../constants/workflow'
 import { formatDateTime } from '../../utils/format'
 import { IMPORT_ACCEPT, exportTemplate, readTemplateFile } from '../../utils/importTemplate'
 import { pageGeometry } from '../../components/editor/pageSetup'
@@ -10,14 +9,6 @@ import Icon from '../../components/ui/Icon'
 import { EmptyState, PageTitle } from '../../components/ui/Controls'
 import { Modal } from '../../components/ui/Overlay'
 import { useToast } from '../../components/ui/Toast'
-
-export function templateSummary(t) {
-  const count = (kind) => t.participants.filter((p) => p.kind === kind).length
-  const parts = [`${count('signer')} signer${count('signer') === 1 ? '' : 's'}`]
-  if (count('reviewer')) parts.push(`${count('reviewer')} reviewer${count('reviewer') === 1 ? '' : 's'}`)
-  if (count('auto')) parts.push(`${count('auto')} auto signature`)
-  return parts.join(' · ')
-}
 
 // A scaled-down render of the first page of a document, like Office's file thumbnails.
 export function DocThumb({ html, pageSetup, width = 220 }) {
@@ -57,7 +48,7 @@ export default function TemplateList() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return (templates ?? []).filter((t) => !q || t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q))
+    return (templates ?? []).filter((t) => !q || t.name.toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q))
   }, [templates, search])
 
   const remove = async (t) => {
@@ -136,14 +127,8 @@ export default function TemplateList() {
             <DocThumb html={t.content} pageSetup={t.pageSetup} />
             <div className="tpl-info">
               <h3>{t.name}</h3>
+              {t.description && <p className="muted small">{t.description}</p>}
               <span className="muted small">Edited {formatDateTime(t.updatedAt)}</span>
-              <div className="tpl-tags">
-                <span className="chip">{templateSummary(t)}</span>
-                <span className="chip">{t.signingMethod === 'parallel' ? 'Parallel' : 'Sequential'}</span>
-                <span className="chip">
-                  {t.expiryValue} {EXPIRY_UNITS.find((u) => u.value === t.expiryUnit)?.label.toLowerCase()}
-                </span>
-              </div>
             </div>
             <div className="tpl-actions">
               <button className="btn primary sm" onClick={stop(() => navigate('/workflows/new', { state: { templateId: t.id } }))}>

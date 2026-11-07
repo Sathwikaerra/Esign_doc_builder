@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { deleteWorkflow, importWorkflow, listWorkflows, setWorkflowStatus } from '../../services/workflowService'
 import { listTemplates } from '../../services/templateService'
-import { templateSummary } from '../templates/TemplateList'
 import { formatDateTime } from '../../utils/format'
 import Icon from '../../components/ui/Icon'
 import { CopyButton, EmptyState, PageTitle, SortTh } from '../../components/ui/Controls'
@@ -279,13 +278,13 @@ export default function WorkflowList() {
         </>
       )}
 
-      <Modal open={showTemplates} onClose={() => setShowTemplates(false)} title="Start from a template" subtitle="Signers and signing options are pre-filled. You'll upload the PDF in the first step." width={620}>
+      <Modal open={showTemplates} onClose={() => setShowTemplates(false)} title="Start from a template" subtitle="Choose a document template, then configure the workflow in the next steps." width={620}>
         <div className="template-grid">
           {templates.map((tpl) => (
             <button key={tpl.id} className="template-card" onClick={() => navigate('/workflows/new', { state: { templateId: tpl.id } })}>
               <Icon name="template" size={22} />
               <strong>{tpl.name}</strong>
-              <span className="muted small">{templateSummary(tpl)}</span>
+              {tpl.description && <span className="muted small">{tpl.description}</span>}
             </button>
           ))}
           <button className="template-card dashed" onClick={() => navigate('/templates/new')}>
@@ -332,8 +331,6 @@ function TemplateTable({ templates, onUse }) {
               <th className="dx-serial">S.No</th>
               <th>Template</th>
               <th>Description</th>
-              <th>Participants</th>
-              <th>Method</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -343,8 +340,6 @@ function TemplateTable({ templates, onUse }) {
                 <td className="dx-serial">{index + 1}</td>
                 <td className="strong">{t.name}</td>
                 <td>{t.description}</td>
-                <td className="nowrap">{templateSummary(t)}</td>
-                <td className="cap">{t.signingMethod}</td>
                 <td>
                   <button className="link-btn" onClick={() => onUse(t)}>
                     Use template <Icon name="arrowRight" size={14} />

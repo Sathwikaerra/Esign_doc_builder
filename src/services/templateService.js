@@ -1,12 +1,8 @@
-// Template API calls. A template is a document (HTML from the Word-style editor +
-// page setup) plus reusable workflow settings (signers, methods, signing order).
+// Template API calls. Workflow participants and signing options are configured separately.
 import { api } from './api'
 import { emptyDraft } from '../constants/workflow'
 import { STARTER_DOCS } from '../constants/docTemplates'
 import { DEFAULT_PAGE_SETUP } from '../components/editor/pageSetup'
-import { shortId } from '../utils/format'
-
-const signer = (name, methods, extra = {}) => ({ id: shortId(), kind: 'signer', name, methods, signatureType: 'individual', ...extra })
 
 export const listTemplates = () => api('/templates')
 
@@ -32,40 +28,30 @@ export function emptyTemplate(starterId = 'blank') {
   return {
     name: starter.id === 'blank' ? '' : starter.name,
     description: starter.id === 'blank' ? '' : starter.description,
-    signingMethod: 'sequential',
-    stampingMethod: '',
-    expiryValue: 14,
-    expiryUnit: 'days',
-    participants: starter.parties.map((p) => signer(p, [])),
     content: starter.html,
     pageSetup: DEFAULT_PAGE_SETUP,
   }
 }
 
-// Turns a template into a pre-filled workflow draft for the create wizard.
+// Keeps template document data separate from workflow settings and participants.
 export function draftFromTemplate(tpl) {
+  if (!tpl || typeof tpl !== 'object' || typeof tpl.id !== 'string' || !tpl.id || typeof tpl.name !== 'string' || typeof tpl.content !== 'string') {
+    throw new Error('The selected template is invalid or missing required document data')
+  }
+
   const draft = emptyDraft()
   return {
-    ...draft,
+    templateId: tpl.id,
     name: tpl.name,
-    basic: {
-      ...draft.basic,
-      contractName: tpl.name,
-      signingMethod: tpl.signingMethod,
-      stampingMethod: tpl.stampingMethod ?? '',
-      expiryValue: tpl.expiryValue ?? 14,
-      expiryUnit: tpl.expiryUnit ?? 'days',
+    content: tpl.content,
+    pageSetup: tpl.pageSetup ?? DEFAULT_PAGE_SETUP,
+    workflowDraft: {
+      ...draft,
+      name: tpl.name,
+      basic: {
+        ...draft.basic,
+        contractName: tpl.name,
+      },
     },
-    participants: tpl.participants.map((p) => ({
-      id: shortId(),
-      kind: p.kind,
-      name: p.name,
-      signatureType: p.signatureType ?? 'individual',
-      exposure: 'sequential',
-      methods: p.methods ?? [],
-      preMethods: [],
-      postMethods: [],
-      autoSource: p.kind === 'auto' ? 'seal' : undefined,
-    })),
   }
 }

@@ -38,6 +38,8 @@ export default function CreateWorkflow() {
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
+  const draftId = params.get('draft')
+  const templateId = location.state?.templateId
   const toast = useToast()
   const [step, setStep] = useState(0)
   const [draft, setDraft] = useState(emptyDraft)
@@ -46,48 +48,85 @@ export default function CreateWorkflow() {
   const [editingSignees, setEditingSignees] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [loading, setLoading] = useState(!!params.get('draft'))
+  const [loading, setLoading] = useState(Boolean(draftId || templateId))
   const [generating, setGenerating] = useState(null) // template name while its PDF is being built
   const [fromTemplate, setFromTemplate] = useState(null)
   const uploadedFile = useRef(null) // the PDF the server already has
+  const initializationRef = useRef({ key: null, promise: null })
+  const appliedInitializationRef = useRef(null)
 
   // Continue a saved draft, or start from a template
   useEffect(() => {
-    const draftId = params.get('draft')
-    const templateId = location.state?.templateId
-    if (draftId) {
-      Promise.all([getWorkflow(draftId), getWorkflowFile(draftId)])
-        .then(([w, blob]) => {
-          if (w) setDraft(w)
-          if (blob) {
-            const pdf = new File([blob], w?.documentName || 'document.pdf', { type: 'application/pdf' })
+    let active = true
+    const key = draftId ? `draft:${draftId}` : templateId ? `template:${templateId}` : null
+    if (!key) {
+      setLoading(false)
+      return () => {
+        active = false
+      }
+    }
+
+    setLoading(true)
+    if (initializationRef.current.key !== key) {
+      const promise = draftId
+        ? Promise.all([getWorkflow(draftId), getWorkflowFile(draftId)]).then(([workflow, blob]) => {
+            if (!workflow) throw new Error('That workflow draft no longer exists')
+            return { type: 'draft', workflow, blob }
+          })
+        : getTemplate(templateId).then((tpl) => {
+            if (!tpl) throw new Error('That template no longer exists')
+            return { type: 'template', template: draftFromTemplate(tpl) }
+          })
+      initializationRef.current = { key, promise }
+    }
+
+    initializationRef.current.promise
+      .then(async (result) => {
+        if (!active || appliedInitializationRef.current === key) return
+        appliedInitializationRef.current = key
+
+        if (result.type === 'draft') {
+          setDraft(result.workflow)
+          if (result.blob) {
+            const pdf = new File([result.blob], result.workflow.documentName || 'document.pdf', { type: 'application/pdf' })
             uploadedFile.current = pdf
             setFile(pdf)
           }
-        })
-        .catch((err) => toast(err.message, 'error'))
-        .finally(() => setLoading(false))
-    } else if (templateId) {
-      getTemplate(templateId).then(async (tpl) => {
-        if (!tpl) return toast('That template no longer exists', 'error')
-        const next = draftFromTemplate(tpl)
-        setDraft(next)
-        if (!tpl.content?.replace(/<p><\/p>/g, '').trim()) return
-        // The template's document becomes the contract PDF
-        setGenerating(tpl.name)
-        try {
-          const pdf = await htmlToPdfFile(tpl.content, tpl.pageSetup, `${tpl.name}.pdf`)
-          setFile(pdf)
-          setFromTemplate(tpl.name)
-          setDraft((d) => ({ ...d, documentName: pdf.name }))
-        } catch {
-          toast('Could not build the PDF from this template. Please upload one instead.', 'error')
-        } finally {
-          setGenerating(null)
+          return
         }
-      }, (err) => toast(err.message, 'error'))
+
+        const template = result.template
+        setDraft(template.workflowDraft)
+        setLoading(false)
+        if (!template.content.replace(/<p>\s*<\/p>/g, '').trim()) {
+          toast('This template has no document content. Upload a PDF to continue.', 'info')
+          return
+        }
+
+        setGenerating(template.name)
+        try {
+          const pdf = await htmlToPdfFile(template.content, template.pageSetup, `${template.name}.pdf`)
+          if (!active) return
+          setFile(pdf)
+          setFromTemplate(template.name)
+          setDraft((current) => ({ ...current, documentName: pdf.name }))
+        } catch (err) {
+          if (active) toast(`Could not build the PDF from this template: ${err.message}. Please upload one instead.`, 'error')
+        } finally {
+          if (active) setGenerating(null)
+        }
+      })
+      .catch((err) => {
+        if (active) toast(err.message || 'Could not load the selected item', 'error')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
     }
-  }, [])
+  }, [draftId, templateId, toast])
 
   // Save to the server; the PDF is only uploaded when it changed since the last save.
   const persist = async (status) => {
