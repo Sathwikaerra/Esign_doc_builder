@@ -8,6 +8,7 @@ import {
   participantComplete,
 } from '../../../constants/workflow'
 import { shortId } from '../../../utils/format'
+import { expandRepeatedBoxes } from '../../../utils/repeatedBoxes'
 import Icon from '../../../components/ui/Icon'
 import { Pills } from '../../../components/ui/Controls'
 import SignatureOptionsModal from './SignatureOptionsModal'
@@ -29,11 +30,13 @@ export default function SigneeStep({ draft, setDraft, file, numPages, onPagesLoa
   const [optionsFor, setOptionsFor] = useState(null)
   const [copyingBox, setCopyingBox] = useState(null)
   const [copyFrom, setCopyFrom] = useState(null)
+  const [selectedBoxId, setSelectedBoxId] = useState(null)
 
   const { participants, boxes } = draft
   const ownerInfo = useOwnerInfo(participants)
   const ofKind = (k) => participants.filter((p) => p.kind === k)
   const isDone = (p) => participantComplete(p, boxes)
+  const previewBoxes = useMemo(() => expandRepeatedBoxes(boxes, numPages), [boxes, numPages])
   const active = participants.find((p) => p.id === activeId)
   const kindDef = PARTICIPANT_KINDS[tab]
   const tabList = ofKind(tab)
@@ -142,7 +145,7 @@ export default function SigneeStep({ draft, setDraft, file, numPages, onPagesLoa
     const allDone = participants.length > 0 && participants.every(isDone) && ofKind('signer').length > 0
     return (
       <div className="split">
-        <PdfViewer file={file} boxes={boxes} ownerInfo={ownerInfo} onLoaded={onPagesLoaded} />
+        <PdfViewer file={file} boxes={previewBoxes} ownerInfo={ownerInfo} onLoaded={onPagesLoaded} />
         <div className="side-panel">
           {participants.length === 0 ? (
             <button className="card add-signees" onClick={() => openEditor('signer')}>
@@ -245,13 +248,24 @@ export default function SigneeStep({ draft, setDraft, file, numPages, onPagesLoa
       <div className="split">
         <PdfViewer
           file={file}
-          boxes={boxes}
+          boxes={previewBoxes}
           ownerInfo={ownerInfo}
           onLoaded={onPagesLoaded}
           editableOwner={phase === 'coordinates' && active ? active.id : null}
-          onAddBox={(rect) => setBoxes((bs) => [...bs, { id: shortId(), owner: active.id, ...rect }])}
+          selectedBoxId={selectedBoxId}
+          onAddBox={(rect) => {
+            const box = { id: shortId(), owner: active.id, ...rect }
+            setBoxes((bs) => [...bs, box])
+            setSelectedBoxId(box.id)
+          }}
           onUpdateBox={(id, patch) => setBoxes((bs) => bs.map((b) => (b.id === id ? { ...b, ...patch } : b)))}
-          onDeleteBox={(id) => setBoxes((bs) => bs.filter((b) => b.id !== id))}
+          onDeleteBox={(id) => {
+            setBoxes((bs) => bs.filter((b) => b.id !== id))
+            if (selectedBoxId === id) setSelectedBoxId(null)
+          }}
+          onSelectBox={(box) => {
+            if (box.owner === active.id) setSelectedBoxId(box.originalFieldId ?? box.id)
+          }}
           onCopyBox={setCopyingBox}
         />
 
@@ -276,6 +290,69 @@ export default function SigneeStep({ draft, setDraft, file, numPages, onPagesLoa
               <p className="placed">
                 <Icon name="mapPin" size={15} /> {activeBoxes.length} signature box{activeBoxes.length === 1 ? '' : 'es'} placed
               </p>
+              {(() => {
+                const selectedBox = activeBoxes.find((box) => box.id === selectedBoxId)
+                if (!selectedBox) return <p className="muted small">Select a field on the document to edit its repeat settings.</p>
+                const pageSelection = selectedBox.pageSelection ?? 'all'
+                return (
+                  <div className="repeat-settings">
+                    <label className="repeat-toggle">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedBox.repeatOnAllPages)}
+                        onChange={(event) =>
+                          setBoxes((current) => current.map((box) =>
+                            box.id === selectedBox.id
+                              ? {
+                                  ...box,
+                                  repeatOnAllPages: event.target.checked,
+                                  originalFieldId: box.id,
+                                  pageSelection: box.pageSelection ?? 'all',
+                                  pageRange: box.pageRange ?? { from: box.page, to: numPages || box.page },
+                                }
+                              : box,
+                          ))
+                        }
+                      />
+                      <strong>Repeat on all pages</strong>
+                    </label>
+                    {selectedBox.repeatOnAllPages && (
+                      <>
+                        <div className="repeat-options" role="radiogroup" aria-label="Pages for repeated field">
+                          {[
+                            ['all', 'All pages'],
+                            ['range', 'Specific page range'],
+                            ['current', 'Current page only'],
+                          ].map(([value, label]) => (
+                            <label key={value}>
+                              <input
+                                type="radio"
+                                name={`repeat-pages-${selectedBox.id}`}
+                                value={value}
+                                checked={pageSelection === value}
+                                onChange={() =>
+                                  setBoxes((current) => current.map((box) =>
+                                    box.id === selectedBox.id
+                                      ? { ...box, pageSelection: value, pageRange: box.pageRange ?? { from: box.page, to: numPages || box.page } }
+                                      : box,
+                                  ))
+                                }
+                              />
+                              {label}
+                            </label>
+                          ))}
+                        </div>
+                        {pageSelection === 'range' && (
+                          <div className="range-inputs repeat-range">
+                            <label>From <input type="number" min="1" max={numPages || undefined} value={selectedBox.pageRange?.from ?? selectedBox.page} onChange={(event) => setBoxes((current) => current.map((box) => box.id === selectedBox.id ? { ...box, pageRange: { ...box.pageRange, from: event.target.value } } : box))} /></label>
+                            <label>To <input type="number" min="1" max={numPages || undefined} value={selectedBox.pageRange?.to ?? (numPages || selectedBox.page)} onChange={(event) => setBoxes((current) => current.map((box) => box.id === selectedBox.id ? { ...box, pageRange: { ...box.pageRange, to: event.target.value } } : box))} /></label>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )
+              })()}
               <button className="btn primary block" disabled={!activeBoxes.length} onClick={() => addParticipant(tab)}>
                 Save {kindDef.label} &amp; Add Next
               </button>

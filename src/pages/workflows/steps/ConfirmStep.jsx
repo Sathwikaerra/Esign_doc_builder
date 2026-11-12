@@ -1,6 +1,7 @@
 import PdfViewer from '../../../components/PdfViewer'
 import { PARTICIPANT_KINDS, methodLabels } from '../../../constants/workflow'
 import { useOwnerInfo } from './SigneeStep'
+import { expandRepeatedBoxes } from '../../../utils/repeatedBoxes'
 
 export default function ConfirmStep({ draft, update, file }) {
   const ownerInfo = useOwnerInfo(draft.participants)
@@ -8,7 +9,7 @@ export default function ConfirmStep({ draft, update, file }) {
     <>
       <h3 className="form-heading">Review Contract</h3>
       <div className="split">
-        <PdfViewer file={file} boxes={draft.boxes} ownerInfo={ownerInfo} />
+        <PdfViewer file={file} boxes={expandRepeatedBoxes(draft.boxes, draft.pageCount)} ownerInfo={ownerInfo} />
         <div className="side-panel">
           <label className="field">
             <span className="field-label">Initiation message</span>

@@ -217,7 +217,15 @@ export default function CreateWorkflow() {
         {step === 2 && <AdvancedStep {...stepProps} />}
         {step === 3 && <EstampStep {...stepProps} />}
         {step === 4 && (
-          <SigneeStep {...stepProps} onPagesLoaded={setNumPages} editing={editingSignees} setEditing={setEditingSignees} />
+          <SigneeStep
+            {...stepProps}
+            onPagesLoaded={(count) => {
+              setNumPages(count)
+              setDraft((current) => ({ ...current, pageCount: count }))
+            }}
+            editing={editingSignees}
+            setEditing={setEditingSignees}
+          />
         )}
         {step === 5 && <ConfirmStep {...stepProps} />}
       </div>

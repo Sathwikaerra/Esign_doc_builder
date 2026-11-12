@@ -18,7 +18,7 @@ const DEFAULT_BOX = { w: 100, h: 60 } // px at 100% zoom
  * and that owner's boxes can be moved, resized, deleted or copied to other pages.
  * Read-only views can pass `renderBox(box)` to draw custom box content and `onBoxClick(box)`.
  */
-export default function PdfViewer({ file, boxes = [], editableOwner, ownerInfo = {}, onAddBox, onUpdateBox, onDeleteBox, onCopyBox, onLoaded, renderBox, onBoxClick }) {
+export default function PdfViewer({ file, boxes = [], editableOwner, ownerInfo = {}, onAddBox, onUpdateBox, onDeleteBox, onCopyBox, onLoaded, renderBox, onBoxClick, onSelectBox, selectedBoxId }) {
   const [pdf, setPdf] = useState(null)
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -83,6 +83,8 @@ export default function PdfViewer({ file, boxes = [], editableOwner, ownerInfo =
               onCopyBox={onCopyBox}
               renderBox={renderBox}
               onBoxClick={onBoxClick}
+              onSelectBox={onSelectBox}
+              selectedBoxId={selectedBoxId}
             />
           ))}
       </div>
@@ -99,7 +101,7 @@ export default function PdfViewer({ file, boxes = [], editableOwner, ownerInfo =
   )
 }
 
-function PdfPage({ pdf, pageNumber, total, zoom, baseWidth, boxes, editableOwner, ownerInfo, onAddBox, onUpdateBox, onDeleteBox, onCopyBox, renderBox, onBoxClick }) {
+function PdfPage({ pdf, pageNumber, total, zoom, baseWidth, boxes, editableOwner, ownerInfo, onAddBox, onUpdateBox, onDeleteBox, onCopyBox, renderBox, onBoxClick, onSelectBox, selectedBoxId }) {
   const canvasRef = useRef(null)
   const overlayRef = useRef(null)
   const [size, setSize] = useState(null)
@@ -206,13 +208,13 @@ function PdfPage({ pdf, pageNumber, total, zoom, baseWidth, boxes, editableOwner
         >
           {boxes.map((b) => {
             const info = ownerInfo[b.owner] ?? {}
-            const editable = b.owner === editableOwner
+            const editable = b.owner === editableOwner && !b.isRepeated
             const px = size ? { w: Math.round((b.w * size.w) / zoom), h: Math.round((b.h * size.h) / zoom) } : null
             const custom = renderBox?.(b)
             return (
               <div
                 key={b.id}
-                className={`sig-box ${editable ? 'editable' : ''} ${b.className ?? ''}`}
+                className={`sig-box ${editable ? 'editable' : ''} ${selectedBoxId === b.id ? 'selected' : ''} ${b.isRepeated ? 'repeated' : ''} ${b.className ?? ''}`}
                 style={{
                   left: `${b.x * 100}%`,
                   top: `${b.y * 100}%`,
@@ -221,9 +223,13 @@ function PdfPage({ pdf, pageNumber, total, zoom, baseWidth, boxes, editableOwner
                   '--box-color': info.color ?? '#0f766e',
                 }}
                 onPointerDown={editable ? (e) => startEdit(e, b, 'move') : undefined}
-                onClick={onBoxClick ? () => onBoxClick(b) : undefined}
+                onClick={() => {
+                  onSelectBox?.(b)
+                  onBoxClick?.(b)
+                }}
               >
                 {custom ?? <span className="sig-box-label">{info.label ?? 'Signer'}</span>}
+                {editableOwner && b.isRepeated && <span className="sig-box-repeat-label">Repeated</span>}
                 {editable && (
                   <>
                     <span className="sig-box-size">
