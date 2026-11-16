@@ -359,7 +359,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--p
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 14px 16px; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
-th { color: var(--primary); font-weight: 700; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; background: var(--primary-softer); white-space: nowrap; }
+th { color: #fff; font-weight: 700; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; background: #3f3f46; white-space: nowrap; }
 thead tr th:first-child { border-top-left-radius: 18px; }
 thead tr th:last-child { border-top-right-radius: 18px; }
 tbody tr:last-child td { border-bottom: none; }
@@ -493,7 +493,7 @@ a.btn:hover { text-decoration: none; }
 .dx-table.card { padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .dx-table .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
 .dx-table table { min-width: 960px; border-collapse: separate; border-spacing: 0; }
-.dx-table th { padding: 12px 14px; background: #f1f5f9; color: #475569; border-bottom: 1px solid var(--border); }
+.dx-table th { padding: 12px 14px; }
 .dx-table thead tr th:first-child,
 .dx-table thead tr th:last-child { border-radius: 0; }
 .dx-table td { padding: 13px 14px; vertical-align: middle; background: var(--surface-2); }
@@ -509,7 +509,7 @@ a.btn:hover { text-decoration: none; }
 .dx-pagination-button:hover:not(:disabled) { background: var(--tint); border-color: var(--border-strong); }
 .dx-pagination-button:disabled { color: var(--muted); opacity: 0.55; cursor: default; }
 .dx-table .nowrap { white-space: nowrap; }
-.dx-table .dx-serial { width: 64px; color: var(--muted); font-size: 0.82rem; font-variant-numeric: tabular-nums; text-align: center; }
+.dx-table .dx-serial { width: 64px; font-size: 0.82rem; font-variant-numeric: tabular-nums; text-align: center; }
 .dx-cell-name { display: flex; align-items: center; gap: 10px; min-width: 200px; }
 .dx-cell-name .dx-dot { background: var(--primary); box-shadow: none; }
 .dx-cell-name > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

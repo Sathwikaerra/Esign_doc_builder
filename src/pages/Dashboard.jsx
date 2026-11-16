@@ -311,6 +311,7 @@ export default function Dashboard() {
                     onClick={() => setStatusFilter(s.id)}
                     aria-pressed={statusFilter === s.id}
                   >
+                  
                     <span className="dx-dot" style={{ background: s.color }} />
                     {s.label}
                     <strong>{s.value}</strong>
