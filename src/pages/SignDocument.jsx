@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import PdfViewer from '../components/PdfViewer'
 import SignatureModal from '../components/signing/SignatureModal'
@@ -10,6 +10,13 @@ import { Spinner } from '../components/auth/AuthLayout'
 import { useToast } from '../components/ui/Toast'
 import { approveDocument, declineDocument, getLocationAddress, getSigning, getSigningDocument, signDocument } from '../services/signingService'
 import MapModal from '../components/ui/MapModal'
+
+// Location capture: stop as soon as a reading is this accurate (metres)...
+const LOCATION_GOOD_M = 20
+// ...otherwise take the best reading after this long
+const LOCATION_MAX_WAIT_MS = 20000
+// Readings worse than this get a hint on how to improve them
+const LOCATION_POOR_M = 100
 import { saveBlob } from '../services/contractService'
 import { formatDateTime } from '../utils/format'
 
@@ -46,6 +53,8 @@ export default function SignDocument() {
   const [location, setLocation] = useState(null) // { lat, lng, accuracy, address? }
   const [mapOpen, setMapOpen] = useState(false)
   const [locating, setLocating] = useState(false)
+  const [locatingAccuracy, setLocatingAccuracy] = useState(null) // best accuracy (m) seen so far while locating
+  const stopLocatingRef = useRef(null)
   const [photo, setPhoto] = useState(null)
   const [photoOpen, setPhotoOpen] = useState(false)
 
@@ -68,6 +77,8 @@ export default function SignDocument() {
         setView(null)
       })
   }, [token])
+  // Stop listening for location if the signer leaves the page mid-lookup (kept above the early returns: hooks must always run)
+  useEffect(() => () => stopLocatingRef.current?.(), [])
 
   const myBoxes = view?.boxes.filter((b) => b.mine) ?? []
   // Once completed the viewer shows the signed PDF, which already has the signatures stamped in
@@ -166,31 +177,74 @@ export default function SignDocument() {
     else if (!usesStamp(method)) setPadOpen(true)
   }
 
-  // GPS / browser location, when the workflow asks for it
+  // GPS / browser location, when the workflow asks for it.
+  // The first reading a phone gives is usually a rough Wi-Fi / cell-tower estimate taken before GPS
+  // has a lock, so we keep listening for a while and keep the most accurate reading.
   const shareLocation = () => {
     if (!navigator.geolocation) return toast('This browser cannot share its location. Try another browser or your phone.', 'error')
+    stopLocatingRef.current?.()
     setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const point = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
-        setLocation({ ...point, address: undefined })
-        setLocating(false)
-        // undefined = still looking up, null = no address found
-        getLocationAddress(token, point)
-          .then(({ address }) => setLocation((cur) => (cur?.lat === point.lat && cur?.lng === point.lng ? { ...cur, address } : cur)))
-          .catch(() => setLocation((cur) => (cur ? { ...cur, address: null } : cur)))
-      },
-      (err) => {
-        setLocating(false)
+    setLocatingAccuracy(null)
+
+    let best = null
+    let done = false
+    let watchId = null
+    let timer = null
+    const stop = () => {
+      done = true
+      if (watchId != null) navigator.geolocation.clearWatch(watchId)
+      clearTimeout(timer)
+      stopLocatingRef.current = null
+    }
+    stopLocatingRef.current = stop
+
+    const settle = () => {
+      if (done) return
+      stop()
+      setLocating(false)
+      setLocatingAccuracy(null)
+      if (!best) {
+        toast('Could not get your location. Turn on location (GPS) and try again.', 'error')
+        return
+      }
+      const point = { lat: best.latitude, lng: best.longitude, accuracy: best.accuracy }
+      setLocation({ ...point, address: undefined })
+      if (point.accuracy > LOCATION_POOR_M) {
         toast(
-          err.code === err.PERMISSION_DENIED
-            ? 'Location access was blocked. Allow location for this site in your browser settings, then try again.'
-            : 'Could not get your location. Turn on location (GPS) and try again.',
+          `Your location is only accurate to about ${Math.round(point.accuracy)} m. For a better fix, turn on GPS / precise location, move near a window or outdoors, and tap Update location.`,
           'error',
         )
+      }
+      // undefined = still looking up, null = no address found
+      getLocationAddress(token, point)
+        .then(({ address }) => setLocation((cur) => (cur?.lat === point.lat && cur?.lng === point.lng ? { ...cur, address } : cur)))
+        .catch(() => setLocation((cur) => (cur ? { ...cur, address: null } : cur)))
+    }
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (done) return
+        if (!best || pos.coords.accuracy < best.accuracy) {
+          best = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }
+          setLocatingAccuracy(Math.round(best.accuracy))
+        }
+        if (best.accuracy <= LOCATION_GOOD_M) settle()
       },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+      (err) => {
+        if (done) return
+        if (err.code === err.PERMISSION_DENIED) {
+          stop()
+          setLocating(false)
+          setLocatingAccuracy(null)
+          toast('Location access was blocked. Allow location for this site in your browser settings, then try again.', 'error')
+        } else if (best) {
+          settle()
+        }
+        // Timeouts / unavailable without any reading: keep waiting until the overall time limit
+      },
+      { enableHighAccuracy: true, timeout: LOCATION_MAX_WAIT_MS, maximumAge: 0 },
     )
+    timer = setTimeout(settle, LOCATION_MAX_WAIT_MS)
   }
 
   const finish = async () => {
@@ -354,7 +408,7 @@ export default function SignDocument() {
                         <span className="muted small">The sender asks for your location at the time of signing.</span>
                       )}
                       <button className="btn soft sm" onClick={shareLocation} disabled={!signature || locating}>
-                        <Icon name="mapPin" size={14} /> {locating ? 'Locating…' : location ? 'Update location' : 'Share location'}
+                        <Icon name="mapPin" size={14} /> {locating ? (locatingAccuracy != null ? `Improving accuracy… ±${locatingAccuracy} m` : 'Locating…') : location ? 'Update location' : 'Share location'}
                       </button>
                     </div>
                   </li>
