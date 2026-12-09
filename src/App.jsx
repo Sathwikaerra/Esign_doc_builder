@@ -12,12 +12,16 @@ import TemplateForm from './pages/templates/TemplateForm'
 import ContractDetail from './pages/contracts/ContractDetail'
 import SignDocument from './pages/SignDocument'
 import Developers from './pages/Developers'
+import Organisation from './pages/Organisation'
+import AcceptInvite from './pages/AcceptInvite'
 
 export default function App() {
   return (
     <Routes>
       {/* Signers open their emailed link without an account, signed in or not */}
       <Route path="/sign/:token" element={<SignDocument />} />
+      {/* Organisation invitations work signed in (accept) or signed out (create an account / sign in) */}
+      <Route path="/invite/:token" element={<AcceptInvite />} />
 
       <Route element={<PublicOnlyRoute />}>
         <Route path="/login" element={<Login />} />
@@ -35,6 +39,7 @@ export default function App() {
           <Route path="/templates/:id" element={<TemplateForm />} />
           <Route path="/contracts/:id" element={<ContractDetail />} />
           <Route path="/developers" element={<Developers />} />
+          <Route path="/organisation" element={<Organisation />} />
         </Route>
       </Route>
 

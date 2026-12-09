@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, GitBranch, LayoutTemplate, Code2, Menu } from 'lucide-react'
+import { LayoutDashboard, GitBranch, LayoutTemplate, Code2, Building2, Menu } from 'lucide-react'
 import './Sidebar.css'
 
 // Add more entries here as new screens are built.
@@ -8,6 +8,7 @@ const MENU_ITEMS = [
   { to: '/workflows', label: 'Workflows', icon: GitBranch },
   { to: '/templates', label: 'Templates', icon: LayoutTemplate },
   { to: '/developers', label: 'Developers', icon: Code2 },
+  { to: '/organisation', label: 'Organisation', icon: Building2 },
 ]
 
 export default function Sidebar({ expanded, onToggleExpanded, mobileOpen, onNavigate }) {

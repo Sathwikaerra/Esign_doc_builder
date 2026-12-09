@@ -6,15 +6,18 @@ import { listDownloads } from '../services/downloadService'
 import { downloadJson, formatDateTime } from '../utils/format'
 import Icon from './ui/Icon'
 import { Drawer } from './ui/Overlay'
-import { CopyButton, EmptyState } from './ui/Controls'
+import { CopyButton, EmptyState, Field } from './ui/Controls'
 import { useToast } from './ui/Toast'
 import './Header.css'
 
 const SESSION_SECONDS = 25 * 60
 
 export default function Header({ onToggleSidebar }) {
-  const { user, logout } = useAuth()
+  const { user, logout, switchOrganisation, createOrganisation } = useAuth()
   const org = user?.organisation ?? { id: '', name: 'My Organisation' }
+  const organisations = user?.organisations?.length ? user.organisations : [{ ...org, role: user?.role }]
+  const [switching, setSwitching] = useState(null) // id of the organisation being opened
+  const [newOrgName, setNewOrgName] = useState(null) // null = form closed
   const navigate = useNavigate()
   const toast = useToast()
   const [panel, setPanel] = useState(null) // 'org' | 'downloads' | 'user'
@@ -46,6 +49,29 @@ export default function Header({ onToggleSidebar }) {
   const openDownloads = () => {
     setDownloads(listDownloads())
     setPanel('downloads')
+  }
+
+  const openOrganisation = async (id) => {
+    if (id === org.id || switching) return
+    setSwitching(id)
+    try {
+      await switchOrganisation(id) // reloads the app in that organisation
+    } catch (err) {
+      toast(err.message, 'error')
+      setSwitching(null)
+    }
+  }
+
+  const submitNewOrg = async (e) => {
+    e.preventDefault()
+    if (!newOrgName?.trim() || switching) return
+    setSwitching('new')
+    try {
+      await createOrganisation(newOrgName)
+    } catch (err) {
+      toast(err.message, 'error')
+      setSwitching(null)
+    }
   }
 
   const handleLogout = () => {
@@ -107,22 +133,80 @@ export default function Header({ onToggleSidebar }) {
         onClose={() => setPanel(null)}
         title="Organisations"
         actions={
-          <button className="link-btn" onClick={() => toast('Organisation management comes with the backend', 'info')}>
+          <button
+            className="link-btn"
+            onClick={() => {
+              setPanel(null)
+              navigate('/organisation')
+            }}
+          >
             Manage
           </button>
         }
       >
-        <p className="drawer-section">Root Organisation</p>
-        <div className="org-item active">
-          <Icon name="building" />
-          <div>
-            <strong>{org.name}</strong>
-            <span className="muted small">
-              Organisation ID: {org.id.slice(0, 8)}…
-              <CopyButton text={org.id} onCopied={() => toast('Organisation ID copied')} />
-            </span>
-          </div>
-          <Icon name="checkCircle" className="org-check" />
+        <p className="drawer-section">Your organisations</p>
+        {organisations.map((o) => {
+          const active = o.id === org.id
+          return (
+            // A div, not a button: the active row holds a Copy button, and buttons cannot nest
+            <div
+              key={o.id}
+              role="button"
+              tabIndex={active ? -1 : 0}
+              aria-disabled={!!switching || active}
+              className={`org-item org-switch ${active ? 'active' : ''} ${switching ? 'busy' : ''}`}
+              onClick={() => openOrganisation(o.id)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openOrganisation(o.id))}
+              title={active ? 'You are working in this organisation' : `Switch to ${o.name}`}
+            >
+              <Icon name="building" />
+              <div>
+                <strong>{o.name}</strong>
+                <span className="muted small">
+                  {o.role === 'admin' ? 'Admin' : 'Member'}
+                  {active && (
+                    <>
+                      {' · '}ID: {o.id.slice(0, 8)}…
+                      <CopyButton text={o.id} onCopied={() => toast('Organisation ID copied')} />
+                    </>
+                  )}
+                </span>
+              </div>
+              {active ? (
+                <Icon name="checkCircle" className="org-check" />
+              ) : switching === o.id ? (
+                <span className="muted small">Opening…</span>
+              ) : null}
+            </div>
+          )
+        })}
+
+        <div className="org-new">
+          {newOrgName === null ? (
+            <button type="button" className="btn soft sm" onClick={() => setNewOrgName('')} disabled={!!switching}>
+              <Icon name="plus" size={14} /> Create organisation
+            </button>
+          ) : (
+            <form onSubmit={submitNewOrg} className="org-new-form">
+              <Field
+                label="Organisation name"
+                autoFocus
+                maxLength={200}
+                value={newOrgName}
+                onChange={(e) => setNewOrgName(e.target.value)}
+                disabled={!!switching}
+              />
+              <div className="org-new-actions">
+                <button type="button" className="btn sm" onClick={() => setNewOrgName(null)} disabled={!!switching}>
+                  Cancel
+                </button>
+                <button className="btn primary sm" disabled={!newOrgName.trim() || !!switching}>
+                  {switching === 'new' ? 'Creating…' : 'Create'}
+                </button>
+              </div>
+              <span className="muted small">You will be its admin, and it opens straight away.</span>
+            </form>
+          )}
         </div>
       </Drawer>
 

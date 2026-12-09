@@ -196,3 +196,23 @@
 .user-menu-info .muted { color: var(--hd-muted); font-size: 12.5px; }
 .user-menu button:last-child { color: #ef4444; }
 .user-menu button:last-child:hover { background: rgba(239, 68, 68, 0.1); }
+/* ---------- Organisation switcher (drawer) ---------- */
+.org-item.org-switch {
+  width: calc(100% - 20px);
+  margin-bottom: 6px;
+  border: 1px solid transparent;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.org-item.org-switch:hover:not(.active):not(.busy) { background: var(--surface-2, rgba(0, 0, 0, 0.03)); border-color: var(--border); }
+.org-item.org-switch.active { cursor: default; }
+.org-item.org-switch.busy:not(.active) { opacity: 0.6; cursor: wait; }
+.org-item.org-switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.org-item.org-switch strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-item.org-switch .muted { display: flex; align-items: center; gap: 4px; }
+.org-new { padding: 10px 20px 16px; border-top: 1px solid var(--border); margin-top: 8px; }
+.org-new-form { display: flex; flex-direction: column; gap: 10px; }
+.org-new-actions { display: flex; justify-content: flex-end; gap: 8px; }

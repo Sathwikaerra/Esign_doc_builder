@@ -15,6 +15,12 @@ export function saveSession(session) {
   localStorage.setItem(SESSION_KEY, JSON.stringify(session))
 }
 
+// Signed in: every organisation you belong to comes back in user.organisations
+export const fetchMe = () => api('/auth/me')
+// Both -> { token, user } working in that organisation
+export const switchOrganisation = (organisationId) => api('/auth/switch-organisation', { method: 'POST', body: { organisationId } })
+export const createOrganisation = (name) => api('/auth/organisations', { method: 'POST', body: { name: name.trim() } })
+
 export const resendOtp = (challengeId) => api('/auth/resend-otp', { method: 'POST', body: { challengeId } })
 
 export function logout() {
