@@ -10,16 +10,28 @@ import { EmptyState, SortTh } from '../components/ui/Controls'
 import AnimatedNumber from '../components/ui/AnimatedNumber'
 import MethodIcon from '../components/signing/MethodIcon'
 import { useToast } from '../components/ui/Toast'
+import './Dashboard.css'
 
 const RANGES = [
-  { id: 'today', label: 'Today' },
-  { id: 'yesterday', label: 'Yesterday' },
-  { id: 'last7', label: 'Last 7 Days' },
-  { id: 'custom', label: 'Date Range' },
+  { id: 'today', label: 'Today', previous: 'yesterday' },
+  { id: 'yesterday', label: 'Yesterday', previous: 'the day before' },
+  { id: 'last7', label: 'Last 7 days', previous: 'previous 7 days' },
+  { id: 'custom', label: 'Custom', previous: 'previous period' },
 ]
 
 const DAY = 24 * 60 * 60 * 1000
 const CONTRACT_PAGE_SIZES = [5, 10, 25, 50]
+const STATUS_ORDER = ['incomplete', 'completed', 'declined', 'expired', 'cancelled']
+const TABS = ['incomplete', 'completed', 'declined', 'expired', 'cancelled', 'all']
+
+// Status colours, shared by the activity chart, the breakdown and the contracts table
+const STATUS_COLORS = { incomplete: '#f59e0b', completed: '#16a34a', declined: '#e11d48', expired: '#94a3b8', cancelled: '#64748b' }
+
+const SORTERS = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  createdAt: (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
+  expiresAt: (a, b) => new Date(a.expiresAt) - new Date(b.expiresAt),
+}
 
 function rangeBounds(range, custom) {
   const start = new Date()
@@ -32,7 +44,7 @@ function rangeBounds(range, custom) {
   } else if (range === 'last7') {
     start.setDate(start.getDate() - 6)
   } else if (range === 'custom' && custom.from && custom.to) {
-    return [new Date(`${custom.from}T00:00:00`), new Date(`${custom.to}T23:59:59`)]
+    return [new Date(`${custom.from}T00:00:00`), new Date(`${custom.to}T23:59:59.999`)]
   }
   return [start, end]
 }
@@ -40,14 +52,9 @@ function rangeBounds(range, custom) {
 // Contracts list reviewers with the signers; these numbers are about signing
 const signersOf = (c) => c.signers.filter((s) => s.kind !== 'reviewer')
 const inReview = (c) => c.signers.some((s) => s.kind === 'reviewer' && !s.signed)
-
-// Status colours, shared by the donut, the legend and the contracts table
-const STATUS_COLORS = { incomplete: '#f59e0b', completed: '#16a34a', declined: '#e11d48', expired: '#94a3b8', cancelled: '#64748b' }
-
-const SORTERS = {
-  name: (a, b) => a.name.localeCompare(b.name),
-  createdAt: (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
-  expiresAt: (a, b) => new Date(a.expiresAt) - new Date(b.expiresAt),
+const createdWithin = (c, [from, to]) => {
+  const t = new Date(c.createdAt)
+  return t >= from && t <= to
 }
 
 function greeting() {
@@ -64,20 +71,26 @@ function relative(date) {
   return diff >= 0 ? `in ${text}` : `${text} ago`
 }
 
+// 5 h, 1.5 days
+function duration(ms) {
+  if (!Number.isFinite(ms)) return '–'
+  const hours = ms / 3600000
+  if (hours < 1) return `${Math.max(1, Math.round(ms / 60000))} min`
+  if (hours < 24) return `${Math.round(hours)} h`
+  const days = hours / 24
+  return `${days < 10 ? days.toFixed(1).replace(/\.0$/, '') : Math.round(days)} days`
+}
+
 function matchesContractSearch(contract, searchTerm) {
   if (!searchTerm) return true
-
   const signers = signersOf(contract)
   const signed = signers.filter((signer) => signer.signed).length
   const reviewing = contract.status === 'incomplete' && inReview(contract)
   const status = CONTRACT_STATUS[contract.status]?.label ?? contract.status
-  const completionDate = contract.completedAt || contract.expiresAt
   const expiresOrCompleted =
     contract.status === 'incomplete'
       ? `Expires ${relative(contract.expiresAt)}`
-      : contract.completedAt
-        ? formatDateTime(contract.completedAt)
-        : formatDateTime(contract.expiresAt)
+      : formatDateTime(contract.completedAt || contract.expiresAt)
   const values = [
     contract.name,
     contract.id,
@@ -85,7 +98,6 @@ function matchesContractSearch(contract, searchTerm) {
     reviewing ? 'Waiting on review In review' : '',
     `${signed}/${signers.length} signed`,
     formatDateTime(contract.createdAt),
-    formatDateTime(completionDate),
     expiresOrCompleted,
     contract.estamping,
     status,
@@ -102,21 +114,29 @@ const initials = (name) =>
     .toUpperCase()
 
 /*
- * Daily counts for the sparklines: one bucket per day of the range,
- * or the 7 days ending on the range's last day when the range is a single day.
+ * Columns for the activity chart: one per day of the range (at least the 7 days ending on its last day),
+ * grouped into at most 31 columns for long custom ranges. Each column counts contracts by status.
  */
-function dailyBuckets(contracts, [from, to], pick) {
+function activityColumns(contracts, [from, to]) {
+  const last = new Date(to)
+  last.setHours(0, 0, 0, 0)
   const days = Math.max(7, Math.round((to - from) / DAY))
-  const first = new Date(to)
-  first.setHours(0, 0, 0, 0)
-  first.setDate(first.getDate() - (days - 1))
-  const buckets = new Array(days).fill(0)
+  const perColumn = Math.ceil(days / 31)
+  const columns = Math.ceil(days / perColumn)
+  const first = new Date(last)
+  first.setDate(first.getDate() - (columns * perColumn - 1))
+  const out = Array.from({ length: columns }, (_, i) => {
+    const start = new Date(first)
+    start.setDate(start.getDate() + i * perColumn)
+    return { start, counts: Object.fromEntries(STATUS_ORDER.map((s) => [s, 0])), total: 0 }
+  })
   for (const c of contracts) {
-    if (!pick(c)) continue
-    const i = Math.floor((new Date(c.createdAt) - first) / DAY)
-    if (i >= 0 && i < days) buckets[i]++
+    const i = Math.floor((new Date(c.createdAt) - first) / (DAY * perColumn))
+    if (i < 0 || i >= columns) continue
+    out[i].counts[c.status] = (out[i].counts[c.status] ?? 0) + 1
+    out[i].total += 1
   }
-  return buckets
+  return { columns: out, perColumn }
 }
 
 export default function Dashboard() {
@@ -143,16 +163,22 @@ export default function Dashboard() {
   }, [])
 
   const bounds = useMemo(() => rangeBounds(range, custom), [range, custom])
-  const inRange = useMemo(() => {
-    if (!contracts) return []
-    const [from, to] = bounds
-    return contracts.filter((c) => {
-      const t = new Date(c.createdAt)
-      return t >= from && t <= to
-    })
-  }, [contracts, bounds])
+  // The period of the same length just before the selected one, for the "vs previous" figures
+  const previousBounds = useMemo(() => {
+    const span = bounds[1] - bounds[0]
+    return [new Date(bounds[0] - span - 1), new Date(bounds[0] - 1)]
+  }, [bounds])
+  const inRange = useMemo(() => (contracts ?? []).filter((c) => createdWithin(c, bounds)), [contracts, bounds])
+  const inPrevious = useMemo(() => (contracts ?? []).filter((c) => createdWithin(c, previousBounds)), [contracts, previousBounds])
 
-  const count = (status) => inRange.filter((c) => c.status === status).length
+  const countIn = (list, status) => list.filter((c) => c.status === status).length
+  const count = (status) => countIn(inRange, status)
+  const rate = (list) => (list.length ? Math.round((countIn(list, 'completed') / list.length) * 100) : 0)
+  const avgCompletion = (list) => {
+    const done = list.filter((c) => c.status === 'completed' && c.completedAt)
+    return done.length ? done.reduce((sum, c) => sum + (new Date(c.completedAt) - new Date(c.createdAt)), 0) / done.length : NaN
+  }
+
   // Reviewers' approvals are not signatures
   const signatures = inRange.flatMap((c) => c.signers.filter((s) => s.signed && s.kind !== 'reviewer'))
   const searchTerm = contractSearch.trim().toLowerCase()
@@ -177,25 +203,34 @@ export default function Dashboard() {
 
   // What needs attention right now, across all contracts (not just the selected range)
   const open = (contracts ?? []).filter((c) => c.status === 'incomplete')
-  const expiringSoon = open.filter((c) => new Date(c.expiresAt) - Date.now() < 3 * DAY).length
-  const reviewing = open.filter(inReview).length
-  const completionRate = inRange.length ? Math.round((count('completed') / inRange.length) * 100) : 0
+  const expiring = open.filter((c) => new Date(c.expiresAt) - Date.now() < 3 * DAY).sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt))
+  const reviewing = open.filter(inReview)
+  const declined = inRange.filter((c) => c.status === 'declined')
+  const attention = [
+    { id: 'expiring', label: 'Expiring within 3 days', icon: 'clock', tone: 'red', items: expiring, note: (c) => `Expires ${relative(c.expiresAt)}` },
+    { id: 'review', label: 'Waiting on reviewers', icon: 'eye', tone: 'amber', items: reviewing, note: (c) => `Sent ${relative(c.createdAt)}` },
+    { id: 'declined', label: 'Declined', icon: 'xCircle', tone: 'rose', items: declined, note: (c) => `Created ${relative(c.createdAt)}` },
+  ].filter((a) => a.items.length)
 
-  const spark = (pick) => (contracts ? dailyBuckets(contracts, bounds, pick) : [])
-  const stats = [
-    { label: 'Total contracts', value: inRange.length, icon: 'contract', tone: 'blue', trend: spark(() => true) },
-    { label: 'In progress', value: count('incomplete'), icon: 'hourglass', tone: 'amber', trend: spark((c) => c.status === 'incomplete') },
-    { label: 'Completed', value: count('completed'), icon: 'checkCircle', tone: 'green', trend: spark((c) => c.status === 'completed') },
-    { label: 'Expired', value: count('expired'), icon: 'alert', tone: 'rose', trend: spark((c) => c.status === 'expired') },
+  const rangeInfo = RANGES.find((r) => r.id === range)
+  const kpis = [
+    { label: 'Sent', value: inRange.length, previous: inPrevious.length, icon: 'send' },
+    { label: 'In progress', value: count('incomplete'), previous: countIn(inPrevious, 'incomplete'), icon: 'hourglass', neutral: true },
+    { label: 'Completed', value: count('completed'), previous: countIn(inPrevious, 'completed'), icon: 'checkCircle' },
+    { label: 'Completion rate', value: rate(inRange), previous: rate(inPrevious), suffix: '%', icon: 'shield', ring: true },
+    {
+      label: 'Avg. time to complete',
+      text: duration(avgCompletion(inRange)),
+      icon: 'clock',
+      hint: `${count('completed')} completed contract${count('completed') === 1 ? '' : 's'}`,
+    },
   ]
 
-  const statusSlices = ['incomplete', 'completed', 'declined', 'expired', 'cancelled'].map((s) => ({
-    id: s,
-    label: CONTRACT_STATUS[s].label,
-    value: count(s),
-    color: STATUS_COLORS[s],
-  }))
-  const methodRows = SIGNATURE_METHODS.map((m) => ({ ...m, value: signatures.filter((s) => s.method === m.id).length }))
+  const activity = useMemo(() => activityColumns(contracts ?? [], bounds), [contracts, bounds])
+  // Rounded up to an even number so the middle gridline sits on a whole number
+  const activityMax = Math.max(2, Math.ceil(Math.max(...activity.columns.map((c) => c.total)) / 2) * 2)
+  const statusRows = STATUS_ORDER.map((s) => ({ id: s, label: CONTRACT_STATUS[s].label, value: count(s), color: STATUS_COLORS[s] }))
+  const methodRows = SIGNATURE_METHODS.map((m) => ({ ...m, value: signatures.filter((s) => s.method === m.id).length })).sort((a, b) => b.value - a.value)
   const methodMax = Math.max(1, ...methodRows.map((m) => m.value))
 
   const pickRange = (id) => {
@@ -206,261 +241,322 @@ export default function Dashboard() {
     }
   }
 
+  const summary = contracts
+    ? open.length
+      ? [
+          `${open.length} contract${open.length === 1 ? '' : 's'} in progress`,
+          reviewing.length && `${reviewing.length} waiting on reviewers`,
+          expiring.length && `${expiring.length} expiring within 3 days`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : 'Everything is signed. Nothing is waiting on anyone right now.'
+    : 'Loading your contracts…'
+
   return (
-    <div className="page dx">
-      {/* Welcome banner */}
-      <section className="dx-hero">
-        <div className="dx-hero-text">
-          <span className="dx-hero-eyebrow">
-            <Icon name="calendar" size={14} /> {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
-          </span>
-          <h1>
-            {greeting()}, {user?.name?.split(' ')[0] || 'there'} 👋
-          </h1>
-          <p>
-            {contracts
-              ? open.length
-                ? `${open.length} contract${open.length === 1 ? ' is' : 's are'} in progress${reviewing ? `, ${reviewing} waiting on reviewers` : ''}${
-                    expiringSoon ? ` and ${expiringSoon} expiring in the next 3 days` : ''
-                  }.`
-                : 'Everything is signed. Nothing is waiting on anyone right now.'
-              : 'Loading your contracts…'}
-          </p>
-          <div className="dx-hero-actions">
-            <Link to="/workflows" className="btn dx-btn-light">
-              <Icon name="send" size={16} /> Start a contract
-            </Link>
-            <Link to="/templates" className="btn dx-btn-ghost">
+    <div className="page db">
+      <div className="db-top">
+        {/* ---------- Header ---------- */}
+        <header className="db-head">
+          <div className="db-head-text">
+            <p className="db-date">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+            <h1>
+              {greeting()}, {user?.name?.split(' ')[0] || 'there'}
+            </h1>
+            <p className="db-summary">{summary}</p>
+          </div>
+          <div className="db-head-actions">
+            <div className="db-range" role="group" aria-label="Date range">
+              {RANGES.map((r) => (
+                <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => pickRange(r.id)} aria-pressed={range === r.id}>
+                  {r.id === 'custom' && range === 'custom' && custom.from ? `${custom.from} → ${custom.to}` : r.label}
+                </button>
+              ))}
+              {showCustom && (
+                <div className="range-popover">
+                  <label>
+                    From
+                    <input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+                  </label>
+                  <label>
+                    To
+                    <input type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+                  </label>
+                  <button
+                    className="btn primary sm"
+                    disabled={!custom.from || !custom.to}
+                    onClick={() => {
+                      setRange('custom')
+                      setShowCustom(false)
+                    }}
+                  >
+                    Apply
+                  </button>
+                </div>
+              )}
+            </div>
+            <Link to="/templates" className="btn db-btn-quiet">
               <Icon name="template" size={16} /> Templates
             </Link>
+            <Link to="/workflows" className="btn primary">
+              <Icon name="send" size={16} /> Start a contract
+            </Link>
           </div>
-        </div>
-        <div className="dx-hero-side">
-          <div className="dx-ring">
-            <svg viewBox="0 0 120 120" aria-hidden="true">
-              <circle cx="60" cy="60" r="50" className="dx-ring-track" />
-              <circle cx="60" cy="60" r="50" className="dx-ring-fill" pathLength="100" strokeDasharray={`${completionRate} 100`} />
-            </svg>
-            <div>
-              <strong>{completionRate}%</strong>
-              <span>completed</span>
-            </div>
-          </div>
-          <div className="dx-range">
-            {RANGES.map((r) => (
-              <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => pickRange(r.id)}>
-                {r.id === 'custom' && range === 'custom' && custom.from ? `${custom.from} → ${custom.to}` : r.label}
-              </button>
-            ))}
-            {showCustom && (
-              <div className="range-popover">
-                <label>
-                  From
-                  <input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
-                </label>
-                <label>
-                  To
-                  <input type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
-                </label>
-                <button
-                  className="btn primary sm"
-                  disabled={!custom.from || !custom.to}
-                  onClick={() => {
-                    setRange('custom')
-                    setShowCustom(false)
-                  }}
-                >
-                  Apply
-                </button>
+        </header>
+
+        {/* ---------- Key figures ---------- */}
+        <section className="db-kpis" aria-label="Key figures">
+          {kpis.map((k) => {
+            const delta = k.previous === undefined ? null : k.value - k.previous
+            return (
+              <div key={k.label} className="db-kpi">
+                <span className="db-kpi-label">
+                  <Icon name={k.icon} size={15} /> {k.label}
+                </span>
+                <div className="db-kpi-value">
+                  {k.ring && <Ring value={contracts ? k.value : 0} />}
+                  <strong>{!contracts ? '–' : k.text ?? <AnimatedNumber value={k.value} />}</strong>
+                  {k.suffix && contracts && <span className="db-kpi-suffix">{k.suffix}</span>}
+                </div>
+                {delta !== null ? (
+                  <span className={`db-delta ${k.neutral || delta === 0 ? 'flat' : delta > 0 ? 'up' : 'down'}`} title={`vs ${rangeInfo?.previous}`}>
+                    {delta === 0 ? 'No change' : `${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}${k.suffix ?? ''}`}
+                    <span className="db-delta-vs"> vs {rangeInfo?.previous}</span>
+                  </span>
+                ) : (
+                  <span className="db-delta flat">{k.hint}</span>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      </section>
+            )
+          })}
+        </section>
 
-      {/* Stat cards with a 7+ day trend line */}
-      <section className="dx-stats">
-        {stats.map((s, i) => (
-          <div key={s.label} className={`dx-stat ${s.tone}`} style={{ '--i': i }}>
-            <div className="dx-stat-top">
-              <span className="dx-stat-icon">
-                <Icon name={s.icon} size={20} />
-              </span>
-              <span className="dx-stat-label">{s.label}</span>
+      </div>
+
+      {/* ---------- Needs attention ---------- */}
+      {attention.length > 0 && (
+        <section className="db-attention" aria-label="Needs attention">
+          {attention.map((a) => (
+            <div key={a.id} className={`db-alert ${a.tone}`}>
+              <div className="db-alert-head">
+                <span className="db-alert-icon">
+                  <Icon name={a.icon} size={16} />
+                </span>
+                <strong>{a.label}</strong>
+                <span className="db-alert-count">{a.items.length}</span>
+              </div>
+              <ul>
+                {a.items.slice(0, 3).map((c) => (
+                  <li key={c.id}>
+                    <button type="button" onClick={() => navigate(`/contracts/${c.id}`)}>
+                      <span className="db-alert-name">{c.name}</span>
+                      <span className="db-alert-note">{a.note(c)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {a.items.length > 3 && <span className="db-alert-more">+{a.items.length - 3} more</span>}
             </div>
-            <strong>{contracts ? <AnimatedNumber value={s.value} /> : '–'}</strong>
-            <Sparkline values={s.trend} />
-          </div>
-        ))}
-      </section>
+          ))}
+        </section>
+      )}
 
-      {/* Charts */}
-      <section className="dx-panels">
-        <div className="dx-panel">
-          <div className="dx-panel-head">
-            <h3>Contract status</h3>
-            <span className="muted small">{RANGES.find((r) => r.id === range)?.label}</span>
-          </div>
-          <div className="dx-donut-wrap">
-            <Donut slices={statusSlices} total={inRange.length} />
-            <ul className="dx-legend">
-              {statusSlices.map((s) => (
-                <li key={s.id}>
-                  <button
-                    className={statusFilter === s.id ? 'on' : ''}
-                    onClick={() => setStatusFilter(s.id)}
-                    aria-pressed={statusFilter === s.id}
-                  >
-                  
-                    <span className="dx-dot" style={{ background: s.color }} />
-                    {s.label}
-                    <strong>{s.value}</strong>
-                  </button>
-                </li>
-              ))}
+      {/* ---------- Charts ---------- */}
+      <section className="db-grid">
+        <div className="db-card db-activity">
+          <div className="db-card-head">
+            <div>
+              <h3>Activity</h3>
+              <p className="muted small">Contracts sent {activity.perColumn > 1 ? `per ${activity.perColumn} days` : 'per day'}, by current status</p>
+            </div>
+            <ul className="db-key">
+              {statusRows
+                .filter((s) => s.value || s.id === 'incomplete' || s.id === 'completed')
+                .map((s) => (
+                  <li key={s.id}>
+                    <span className="db-dot" style={{ background: s.color }} /> {s.label}
+                  </li>
+                ))}
             </ul>
           </div>
+          <div className="db-chart" role="img" aria-label="Contracts sent per day">
+            <div className="db-chart-grid" aria-hidden="true">
+              {[activityMax, activityMax / 2, 0].map((v, i) => (
+                <span key={i}>{v}</span>
+              ))}
+            </div>
+            <div className="db-chart-cols">
+              {activity.columns.map((col) => {
+                const day = col.start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+                const tip = `${day}: ${col.total} sent${STATUS_ORDER.filter((s) => col.counts[s])
+                  .map((s) => `\n${CONTRACT_STATUS[s].label}: ${col.counts[s]}`)
+                  .join('')}`
+                return (
+                  <div key={col.start.toISOString()} className="db-col" title={tip}>
+                    <div className="db-col-bar" style={{ height: `${(col.total / activityMax) * 100}%` }}>
+                      {STATUS_ORDER.filter((s) => col.counts[s]).map((s) => (
+                        <span key={s} style={{ flexGrow: col.counts[s], background: STATUS_COLORS[s] }} />
+                      ))}
+                    </div>
+                    <span className="db-col-label">
+                      {activity.columns.length <= 10 && <b>{col.start.toLocaleDateString('en-GB', { weekday: 'short' })}</b>}
+                      {col.start.getDate()}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         </div>
 
-        <div className="dx-panel">
-          <div className="dx-panel-head">
-            <h3>Signatures by method</h3>
-            <span className="dx-total-chip">
-              <Icon name="signature" size={14} /> {contracts ? signatures.length : '–'} total
-            </span>
+        <div className="db-card db-side">
+          <div className="db-card-head">
+            <h3>Status</h3>
+            <span className="muted small">{inRange.length} sent</span>
           </div>
-          <ul className="dx-bars">
+          <div className="db-stack" aria-hidden="true">
+            {inRange.length ? (
+              statusRows.filter((s) => s.value).map((s) => <span key={s.id} style={{ flexGrow: s.value, background: s.color }} />)
+            ) : (
+              <span className="empty" />
+            )}
+          </div>
+          <ul className="db-status">
+            {statusRows.map((s) => (
+              <li key={s.id}>
+                <button type="button" className={statusFilter === s.id ? 'on' : ''} onClick={() => setStatusFilter(s.id)} aria-pressed={statusFilter === s.id}>
+                  <span className="db-dot" style={{ background: s.color }} />
+                  {s.label}
+                  <span className="db-status-pct">{inRange.length ? Math.round((s.value / inRange.length) * 100) : 0}%</span>
+                  <strong>{s.value}</strong>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+        </div>
+
+        <div className="db-card db-side">
+          <div className="db-card-head">
+            <h3>Signing methods</h3>
+            <span className="muted small">{contracts ? signatures.length : '–'} signatures</span>
+          </div>
+          <ul className="db-methods">
             {methodRows.map((m) => (
-              <li key={m.id}>
-                <MethodIcon method={m.id} size={26} />
-                <div className="dx-bar-body">
-                  <div className="dx-bar-label">
-                    <span>{m.label}</span>
-                    <strong>{m.value}</strong>
-                  </div>
-                  <div className="dx-bar-track">
-                    <span style={{ width: `${(m.value / methodMax) * 100}%`, opacity: m.value ? 1 : 0 }} />
-                  </div>
-                </div>
+              <li key={m.id} className={m.value ? '' : 'zero'}>
+                <MethodIcon method={m.id} size={22} />
+                <span className="db-method-name">{m.label}</span>
+                <span className="db-method-bar">
+                  <span style={{ width: `${(m.value / methodMax) * 100}%` }} />
+                </span>
+                <strong>{m.value}</strong>
               </li>
             ))}
           </ul>
         </div>
       </section>
 
-      {/* Contracts */}
-      <section className="dx-contracts">
-        <div className="dx-contracts-head">
-          <h2>Contracts</h2>
-          <div className="seg-tabs">
-            {['incomplete', 'completed', 'declined', 'expired', 'cancelled', 'all'].map((s) => (
-              <button key={s} className={statusFilter === s ? 'on' : ''} onClick={() => setStatusFilter(s)}>
+      {/* ---------- Contracts ---------- */}
+      <section className="db-card db-contracts">
+        <div className="db-contracts-head">
+          <h3>Contracts</h3>
+          <p className="muted small">Sent in the selected period: {rangeInfo?.label.toLowerCase()}</p>
+        </div>
+        <div className="db-toolbar">
+          <div className="db-tabs" role="tablist" aria-label="Filter by status">
+            {TABS.map((s) => (
+              <button
+                key={s}
+                role="tab"
+                aria-selected={statusFilter === s}
+                className={statusFilter === s ? 'on' : ''}
+                style={{ '--tc': STATUS_COLORS[s] ?? 'var(--primary)' }}
+                onClick={() => setStatusFilter(s)}
+              >
+                <span className="db-tab-dot" />
                 {s === 'all' ? 'All' : CONTRACT_STATUS[s].label}
-                <span className="seg-count">{s === 'all' ? inRange.length : count(s)}</span>
+                <span className="db-tab-count">{s === 'all' ? inRange.length : count(s)}</span>
               </button>
             ))}
           </div>
-        </div>
-
-        <div className="dx-contracts-tools">
-          <label className="dx-contract-search">
+          <label className="db-search">
             <Icon name="search" size={16} />
             <input
               type="search"
               value={contractSearch}
               onChange={(event) => setContractSearch(event.target.value)}
-              placeholder="Search all columns"
+              placeholder="Search contracts, people, status…"
               aria-label="Search all contract columns"
             />
           </label>
         </div>
 
-        <div className="card dx-table">
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th className="dx-serial">S.No</th>
-                  <SortTh label="Contract" k="name" sort={sort} onSort={toggleSort} />
-                  <th>People</th>
-                  <th>Progress</th>
-                  <SortTh label="Created" k="createdAt" sort={sort} onSort={toggleSort} />
-                  <SortTh label="Expires / completed" k="expiresAt" sort={sort} onSort={toggleSort} />
-                  <th>eStamping</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {!contracts &&
-                  [1, 2, 3].map((i) => (
-                    <tr key={i} className="skeleton-row">
-                      {Array.from({ length: 8 }, (_, j) => (
-                        <td key={j}>
-                          <span className="skeleton" />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                {visibleContracts.map((c, index) => (
-                  <ContractRow
-                    key={c.id}
-                    c={c}
-                    serialNumber={pageStart + index + 1}
-                    onOpen={() => navigate(`/contracts/${c.id}`)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {contracts && listed.length > 0 && (
-            <div className="dx-pagination">
-              <span className="dx-pagination-count">
-                Showing <strong>{firstVisibleContract}–{lastVisibleContract}</strong> of <strong>{listed.length}</strong> contracts
-              </span>
-              <div className="dx-pagination-controls">
-                <label className="dx-page-size">
-                  Rows per page
-                  <select
-                    value={contractsPerPage}
-                    onChange={(event) => setContractsPerPage(Number(event.target.value))}
-                    aria-label="Rows per page"
-                  >
-                    {CONTRACT_PAGE_SIZES.map((size) => (
-                      <option key={size} value={size}>{size}</option>
+        <div className="table-wrap db-table">
+          <table>
+            <thead>
+              <tr>
+                <th className="db-serial">S.No</th>
+                <SortTh label="Contract" k="name" sort={sort} onSort={toggleSort} />
+                <th>People</th>
+                <th>Progress</th>
+                <SortTh label="Created" k="createdAt" sort={sort} onSort={toggleSort} />
+                <SortTh label="Expires / completed" k="expiresAt" sort={sort} onSort={toggleSort} />
+                <th>eStamping</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!contracts &&
+                [1, 2, 3].map((i) => (
+                  <tr key={i} className="skeleton-row">
+                    {Array.from({ length: 8 }, (_, j) => (
+                      <td key={j}>
+                        <span className="skeleton" />
+                      </td>
                     ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="dx-pagination-button"
-                  disabled={contractPage === 0}
-                  onClick={() => setContractPage((page) => page - 1)}
-                  aria-label="Previous contracts page"
-                >
-                  Previous
-                </button>
-                <span className="dx-pagination-page">
-                  Page {contractPage + 1} of {pageCount}
-                </span>
-                <button
-                  type="button"
-                  className="dx-pagination-button"
-                  disabled={contractPage >= pageCount - 1}
-                  onClick={() => setContractPage((page) => page + 1)}
-                  aria-label="Next contracts page"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-          {contracts && listed.length === 0 && (
-            <EmptyState
-              title={statusFilter === 'all' ? 'No contracts' : `No ${CONTRACT_STATUS[statusFilter].label.toLowerCase()} contracts`}
-              message="Contracts initiated in the selected period will appear here. Start one from the Workflows page."
-            />
-          )}
+                  </tr>
+                ))}
+              {visibleContracts.map((c, index) => (
+                <ContractRow key={c.id} c={c} serialNumber={pageStart + index + 1} onOpen={() => navigate(`/contracts/${c.id}`)} />
+              ))}
+            </tbody>
+          </table>
         </div>
+        {contracts && listed.length > 0 && (
+          <div className="db-pagination">
+            <label className="db-page-size">
+              Rows per page:
+              <select value={contractsPerPage} onChange={(event) => setContractsPerPage(Number(event.target.value))} aria-label="Rows per page">
+                {CONTRACT_PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="db-page-range">
+              {firstVisibleContract}–{lastVisibleContract} of {listed.length}
+            </span>
+            <button type="button" className="db-page-btn" disabled={contractPage === 0} onClick={() => setContractPage((page) => page - 1)} aria-label="Previous contracts page">
+              <Icon name="chevronLeft" size={18} />
+            </button>
+            <button
+              type="button"
+              className="db-page-btn"
+              disabled={contractPage >= pageCount - 1}
+              onClick={() => setContractPage((page) => page + 1)}
+              aria-label="Next contracts page"
+            >
+              <Icon name="chevronRight" size={18} />
+            </button>
+          </div>
+        )}
+        {contracts && listed.length === 0 && (
+          <EmptyState
+            title={statusFilter === 'all' ? 'No contracts' : `No ${CONTRACT_STATUS[statusFilter].label.toLowerCase()} contracts`}
+            message={searchTerm ? 'Nothing matches your search in this period.' : 'Contracts sent in the selected period appear here. Start one from the Workflows page.'}
+          />
+        )}
       </section>
     </div>
   )
@@ -471,39 +567,41 @@ function ContractRow({ c, serialNumber, onOpen }) {
   const signers = signersOf(c)
   const signed = signers.filter((s) => s.signed).length
   const reviewing = c.status === 'incomplete' && inReview(c)
-  const pct = signers.length ? Math.round((signed / signers.length) * 100) : 0
+  const pct = c.status === 'completed' ? 100 : signers.length ? Math.round((signed / signers.length) * 100) : 0
   const urgent = c.status === 'incomplete' && new Date(c.expiresAt) - Date.now() < 3 * DAY
   return (
     <tr className="row-link" style={{ '--c': STATUS_COLORS[c.status] ?? '#94a3b8' }} onClick={onOpen}>
-      <td className="dx-serial">{serialNumber}</td>
+      <td className="db-serial">{serialNumber}</td>
       <td>
-        <div className="dx-cell-name">
-          <span className="dx-dot" />
+        <div className="db-cell-name">
           <strong>{c.name}</strong>
+          <span className="muted small">{c.id.slice(0, 10)}…</span>
         </div>
       </td>
       <td>
-        <div className="dx-row-people" title={c.signers.map((s) => `${s.name}${s.kind === 'reviewer' ? ' (reviewer)' : ''}`).join(', ')}>
+        <div className="db-people" title={c.signers.map((s) => `${s.name}${s.kind === 'reviewer' ? ' (reviewer)' : ''}${s.signed ? ' ✓' : ''}`).join(', ')}>
           {c.signers.slice(0, 4).map((s) => (
-            <span key={s.order} className={`dx-avatar ${s.signed ? 'done' : ''} ${s.kind === 'reviewer' ? 'rev' : ''}`}>
+            <span key={s.order} className={`db-avatar ${s.signed ? 'done' : ''} ${s.kind === 'reviewer' ? 'rev' : ''}`}>
               {initials(s.name)}
             </span>
           ))}
-          {c.signers.length > 4 && <span className="dx-avatar more">+{c.signers.length - 4}</span>}
+          {c.signers.length > 4 && <span className="db-avatar more">+{c.signers.length - 4}</span>}
         </div>
       </td>
       <td>
-        <div className="dx-row-progress">
-          <div className="dx-mini-track">
-            <span style={{ width: `${c.status === 'completed' ? 100 : pct}%` }} />
-          </div>
+        <div className="db-progress">
+          <span className="db-progress-track">
+            <span style={{ width: `${pct}%` }} />
+          </span>
           <span className="muted small">{reviewing ? 'Waiting on review' : `${signed}/${signers.length} signed`}</span>
         </div>
       </td>
       <td className="nowrap">{formatDateTime(c.createdAt)}</td>
       <td className="nowrap">
         {c.status === 'incomplete' ? (
-          <span className={urgent ? 'dx-urgent' : ''}>Expires {relative(c.expiresAt)}</span>
+          <span className={`db-expires ${urgent ? 'urgent' : ''}`}>
+            {urgent && <Icon name="clock" size={13} />} Expires {relative(c.expiresAt)}
+          </span>
         ) : c.completedAt ? (
           formatDateTime(c.completedAt)
         ) : (
@@ -512,61 +610,18 @@ function ContractRow({ c, serialNumber, onOpen }) {
       </td>
       <td>{c.estamping}</td>
       <td>
-        <span className={`badge ${st.tone}`}>{reviewing ? 'In review' : st.label}</span>
+        <span className="db-pill">{reviewing ? 'In review' : st.label}</span>
       </td>
     </tr>
   )
 }
 
-// Small area chart of daily counts; flat when there is nothing to show
-function Sparkline({ values }) {
-  if (!values.length) return <div className="dx-spark" />
-  const max = Math.max(1, ...values)
-  const w = 120
-  const h = 36
-  const pts = values.map((v, i) => [(i / (values.length - 1)) * w, h - 3 - (v / max) * (h - 8)])
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+// Small progress ring for the completion rate
+function Ring({ value }) {
   return (
-    <svg className="dx-spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
-      <path d={`${line} L${w},${h} L0,${h} Z`} className="dx-spark-area" />
-      <path d={line} className="dx-spark-line" />
+    <svg className="db-ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle cx="18" cy="18" r="15" className="db-ring-track" />
+      <circle cx="18" cy="18" r="15" className="db-ring-fill" pathLength="100" strokeDasharray={`${value} 100`} />
     </svg>
-  )
-}
-
-function Donut({ slices, total }) {
-  const radius = 52
-  let offset = 0
-  return (
-    <div className="dx-donut">
-      <svg viewBox="0 0 140 140" aria-hidden="true">
-        <circle cx="70" cy="70" r={radius} className="dx-donut-track" />
-        {total > 0 &&
-          slices
-            .filter((slice) => slice.value > 0)
-            .map((slice) => {
-              const percentage = (slice.value / total) * 100
-              const segment = (
-                <circle
-                  key={slice.id}
-                  cx="70"
-                  cy="70"
-                  r={radius}
-                  pathLength="100"
-                  stroke={slice.color}
-                  strokeDasharray={`${Math.max(0, percentage - 1)} ${100 - Math.max(0, percentage - 1)}`}
-                  strokeDashoffset={-offset}
-                  className="dx-donut-slice"
-                />
-              )
-              offset += percentage
-              return segment
-            })}
-      </svg>
-      <div className="dx-donut-center">
-        <strong>{total}</strong>
-        <span>contracts</span>
-      </div>
-    </div>
   )
 }
