@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../ui/Overlay'
+import { useToast } from '../ui/Toast'
 import Icon from '../ui/Icon'
 import MethodIcon from './MethodIcon'
 import { Spinner } from '../auth/AuthLayout'
@@ -56,6 +57,8 @@ function WindowShell({ open, onClose, method, subtitle, children, footer }) {
       open={open}
       onClose={onClose}
       width={520}
+      // A click beside the window must not throw away a code or a capture in progress
+      closeOnBackdrop={false}
       title={
         <span className="mw-title">
           <MethodIcon method={method} size={28} /> {methodLabel(method)}
@@ -136,6 +139,13 @@ function AadhaarStep({ busy, onSubmit, action }) {
 
 function OtpStep({ sentTo, testCode, busy, onSubmit, onResend }) {
   const [code, setCode] = useState('')
+  const inputRef = useRef(null)
+  // A new code replaces the old one, so whatever was typed is cleared and the box is ready for the new code
+  const resend = () => {
+    setCode('')
+    inputRef.current?.focus()
+    onResend()
+  }
   return (
     <form
       className="mw-form"
@@ -155,6 +165,7 @@ function OtpStep({ sentTo, testCode, busy, onSubmit, onResend }) {
         placeholder="••••••"
         value={code}
         onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        ref={inputRef}
         autoFocus
       />
       {testCode && (
@@ -165,7 +176,7 @@ function OtpStep({ sentTo, testCode, busy, onSubmit, onResend }) {
       <button className="btn primary block" disabled={code.length !== 6 || busy}>
         <Busy busy={busy}>Verify code</Busy>
       </button>
-      <button type="button" className="btn ghost block" onClick={onResend} disabled={busy}>
+      <button type="button" className="btn ghost block" onClick={resend} disabled={busy}>
         Send a new code
       </button>
     </form>
@@ -224,12 +235,15 @@ function ClickwrapWindow({ open, onClose, me, contract, onVerified }) {
 /* ---------- Smart eSign (email OTP) ---------- */
 
 function SmartEsignWindow({ open, onClose, token, me, onVerified, onError }) {
+  const toast = useToast()
   const [sent, setSent] = useState(null)
   const [busy, setBusy] = useState(false)
   const send = async () => {
     setBusy(true)
     try {
-      setSent(await startVerification(token, { method: 'SMART_ESIGN' }))
+      const r = await startVerification(token, { method: 'SMART_ESIGN' })
+      toast(sent ? `A new code was sent to ${r.sentTo}` : `Code sent to ${r.sentTo}`)
+      setSent(r)
     } catch (err) {
       onError(err.message)
     } finally {
@@ -272,13 +286,16 @@ function SmartEsignWindow({ open, onClose, token, me, onVerified, onError }) {
 /* ---------- Aadhaar OTP ---------- */
 
 function AadhaarOtpWindow({ open, onClose, token, me, sandbox, onVerified, onError }) {
+  const toast = useToast()
   const [sent, setSent] = useState(null)
   const [aadhaar, setAadhaar] = useState('')
   const [busy, setBusy] = useState(false)
   const send = async (number = aadhaar) => {
     setBusy(true)
     try {
-      setSent(await startVerification(token, { method: 'AADHAAR_OTP', aadhaar: number, consent: true }))
+      const r = await startVerification(token, { method: 'AADHAAR_OTP', aadhaar: number, consent: true })
+      toast(sent ? `A new OTP was sent to ${r.sentTo}` : `OTP sent to ${r.sentTo}`)
+      setSent(r)
       setAadhaar(number)
     } catch (err) {
       onError(err.message)

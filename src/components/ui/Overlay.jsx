@@ -11,11 +11,12 @@ function useEscape(open, onClose) {
   }, [open, onClose])
 }
 
-export function Modal({ open, onClose, title, subtitle, children, footer, width = 560 }) {
+// closeOnBackdrop={false} keeps the modal open when the dimmed area around it is clicked (close with × or Escape)
+export function Modal({ open, onClose, title, subtitle, children, footer, width = 560, closeOnBackdrop = true }) {
   useEscape(open, onClose)
   if (!open) return null
   return createPortal(
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+    <div className="overlay" onMouseDown={(e) => closeOnBackdrop && e.target === e.currentTarget && onClose?.()}>
       <div className="modal" style={{ maxWidth: width }} role="dialog" aria-modal="true">
         <div className="modal-head">
           <div>
