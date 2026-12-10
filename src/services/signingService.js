@@ -7,8 +7,12 @@ const base = (token) => `/sign/${encodeURIComponent(token)}`
 export const getSigning = (token) => api(base(token))
 
 // Signers who still have to sign pass the id of their verified identity check
-export async function getSigningDocument(token, challengeId) {
-  const query = challengeId ? `?challengeId=${encodeURIComponent(challengeId)}` : ''
+// kind: undefined = what the page shows, 'original' = the PDF as uploaded, 'current' = with every signature given so far
+export async function getSigningDocument(token, challengeId, kind) {
+  const params = new URLSearchParams()
+  if (challengeId) params.set('challengeId', challengeId)
+  if (kind) params.set('kind', kind)
+  const query = params.size ? `?${params}` : ''
   const res = await api(`${base(token)}/document${query}`, { raw: true })
   return { blob: await res.blob(), fileName: fileNameFrom(res, 'document.pdf') }
 }

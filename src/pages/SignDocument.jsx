@@ -295,9 +295,9 @@ export default function SignDocument() {
     }
   }
 
-  const download = async () => {
+  const download = async (kind) => {
     try {
-      const { blob, fileName } = await getSigningDocument(token, verified?.challengeId)
+      const { blob, fileName } = await getSigningDocument(token, verified?.challengeId, kind)
       saveBlob(blob, fileName)
     } catch (err) {
       toast(err.message, 'error')
@@ -660,9 +660,18 @@ function StatusCard({ view, justSigned, onDownload }) {
         <h3>{title}</h3>
         <p>{text}</p>
         {onDownload && (
-          <button className="btn sm" onClick={onDownload}>
-            <Icon name="download" size={14} /> {contract.status === 'completed' ? 'Download signed PDF' : 'Download PDF'}
-          </button>
+          <div className="sign-downloads">
+            <button className="btn sm" onClick={() => onDownload('original')} title="The document exactly as it was sent, without signatures">
+              <Icon name="download" size={14} /> Original PDF
+            </button>
+            <button
+              className="btn sm"
+              onClick={() => onDownload('current')}
+              title={contract.status === 'completed' ? 'The final signed document' : 'The document as previewed on the left, with every signature given so far'}
+            >
+              <Icon name="signature" size={14} /> {contract.status === 'completed' ? 'Signed PDF' : 'Signed copy'}
+            </button>
+          </div>
         )}
       </div>
     </div>
