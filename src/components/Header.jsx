@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { FileSignature } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import useSessionTimeout from '../hooks/useSessionTimeout'
 import { listDownloads } from '../services/downloadService'
@@ -86,6 +87,9 @@ export default function Header({ onToggleSidebar }) {
           <Icon name="menu" />
         </button>
         <div className="header-brand" aria-label="Esign Builder">
+          <span className="header-brand-mark" aria-hidden="true">
+            <FileSignature size={17} strokeWidth={2} />
+          </span>
           <span>Esign</span> <strong>Builder</strong>
         </div>
       </div>

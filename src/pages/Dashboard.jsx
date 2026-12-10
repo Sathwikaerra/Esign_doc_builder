@@ -213,22 +213,41 @@ export default function Dashboard() {
   ].filter((a) => a.items.length)
 
   const rangeInfo = RANGES.find((r) => r.id === range)
+  const activity = useMemo(() => activityColumns(contracts ?? [], bounds), [contracts, bounds])
+  const series = (pick) => activity.columns.map(pick)
   const kpis = [
-    { label: 'Sent', value: inRange.length, previous: inPrevious.length, icon: 'send' },
-    { label: 'In progress', value: count('incomplete'), previous: countIn(inPrevious, 'incomplete'), icon: 'hourglass', neutral: true },
-    { label: 'Completed', value: count('completed'), previous: countIn(inPrevious, 'completed'), icon: 'checkCircle' },
-    { label: 'Completion rate', value: rate(inRange), previous: rate(inPrevious), suffix: '%', icon: 'shield', ring: true },
+    { label: 'Contracts sent', value: inRange.length, previous: inPrevious.length, icon: 'send', color: '#2563eb', trend: series((c) => c.total) },
+    {
+      label: 'In progress',
+      value: count('incomplete'),
+      previous: countIn(inPrevious, 'incomplete'),
+      icon: 'hourglass',
+      color: '#f59e0b',
+      neutral: true,
+      trend: series((c) => c.counts.incomplete),
+    },
+    { label: 'Completed', value: count('completed'), previous: countIn(inPrevious, 'completed'), icon: 'checkCircle', color: '#16a34a', trend: series((c) => c.counts.completed) },
+    {
+      label: 'Completion rate',
+      value: rate(inRange),
+      previous: rate(inPrevious),
+      suffix: '%',
+      icon: 'shield',
+      color: '#7c3aed',
+      ring: true,
+      trend: series((c) => (c.total ? c.counts.completed / c.total : 0)),
+    },
     {
       label: 'Avg. time to complete',
       text: duration(avgCompletion(inRange)),
       icon: 'clock',
+      color: '#0891b2',
       hint: `${count('completed')} completed contract${count('completed') === 1 ? '' : 's'}`,
     },
   ]
-
-  const activity = useMemo(() => activityColumns(contracts ?? [], bounds), [contracts, bounds])
   // Rounded up to an even number so the middle gridline sits on a whole number
   const activityMax = Math.max(2, Math.ceil(Math.max(...activity.columns.map((c) => c.total)) / 2) * 2)
+  const totalSigned = signatures.length
   const statusRows = STATUS_ORDER.map((s) => ({ id: s, label: CONTRACT_STATUS[s].label, value: count(s), color: STATUS_COLORS[s] }))
   const methodRows = SIGNATURE_METHODS.map((m) => ({ ...m, value: signatures.filter((s) => s.method === m.id).length })).sort((a, b) => b.value - a.value)
   const methodMax = Math.max(1, ...methodRows.map((m) => m.value))
@@ -256,81 +275,101 @@ export default function Dashboard() {
   return (
     <div className="page db">
       <div className="db-top">
-        {/* ---------- Header ---------- */}
-        <header className="db-head">
-          <div className="db-head-text">
-            <p className="db-date">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+        {/* ---------- Hero ---------- */}
+        <header className="db-hero">
+          <div className="db-hero-text">
+            <span className="db-hero-chip">
+              <Icon name="calendar" size={13} /> {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            </span>
             <h1>
-              {greeting()}, {user?.name?.split(' ')[0] || 'there'}
+              {greeting()}, <span className="db-hero-name">{user?.name?.split(' ')[0] || 'there'}</span>
             </h1>
             <p className="db-summary">{summary}</p>
-          </div>
-          <div className="db-head-actions">
-            <div className="db-range" role="group" aria-label="Date range">
-              {RANGES.map((r) => (
-                <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => pickRange(r.id)} aria-pressed={range === r.id}>
-                  {r.id === 'custom' && range === 'custom' && custom.from ? `${custom.from} → ${custom.to}` : r.label}
-                </button>
-              ))}
-              {showCustom && (
-                <div className="range-popover">
-                  <label>
-                    From
-                    <input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
-                  </label>
-                  <label>
-                    To
-                    <input type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
-                  </label>
-                  <button
-                    className="btn primary sm"
-                    disabled={!custom.from || !custom.to}
-                    onClick={() => {
-                      setRange('custom')
-                      setShowCustom(false)
-                    }}
-                  >
-                    Apply
-                  </button>
-                </div>
-              )}
+            <div className="db-hero-actions">
+              <Link to="/workflows" className="btn primary db-hero-cta">
+                <Icon name="send" size={16} /> Start a contract
+              </Link>
+              <Link to="/templates" className="btn db-btn-quiet">
+                <Icon name="template" size={16} /> Templates
+              </Link>
             </div>
-            <Link to="/templates" className="btn db-btn-quiet">
-              <Icon name="template" size={16} /> Templates
-            </Link>
-            <Link to="/workflows" className="btn primary">
-              <Icon name="send" size={16} /> Start a contract
-            </Link>
+          </div>
+          <div className="db-hero-side">
+            <div className="db-hero-stat">
+              <strong>{contracts ? totalSigned : '–'}</strong>
+              <span>signatures collected</span>
+            </div>
+            <div className="db-hero-stat">
+              <strong>{contracts ? `${rate(inRange)}%` : '–'}</strong>
+              <span>completion rate</span>
+            </div>
+            <HeroArt />
           </div>
         </header>
 
-        {/* ---------- Key figures ---------- */}
+        {/* ---------- Overview: date range + key figures ---------- */}
+        <div className="db-overview-head">
+          <div>
+            <h2>Overview</h2>
+            <p className="muted small">{rangeInfo?.id === 'custom' && custom.from ? `${custom.from} to ${custom.to}` : rangeInfo?.label}, compared with {rangeInfo?.previous}</p>
+          </div>
+          <div className="db-range" role="group" aria-label="Date range">
+            {RANGES.map((r) => (
+              <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => pickRange(r.id)} aria-pressed={range === r.id}>
+                {r.id === 'custom' && range === 'custom' && custom.from ? `${custom.from} → ${custom.to}` : r.label}
+              </button>
+            ))}
+            {showCustom && (
+              <div className="range-popover">
+                <label>
+                  From
+                  <input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+                </label>
+                <label>
+                  To
+                  <input type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+                </label>
+                <button
+                  className="btn primary sm"
+                  disabled={!custom.from || !custom.to}
+                  onClick={() => {
+                    setRange('custom')
+                    setShowCustom(false)
+                  }}
+                >
+                  Apply
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
         <section className="db-kpis" aria-label="Key figures">
-          {kpis.map((k) => {
+          {kpis.map((k, i) => {
             const delta = k.previous === undefined ? null : k.value - k.previous
             return (
-              <div key={k.label} className="db-kpi">
-                <span className="db-kpi-label">
-                  <Icon name={k.icon} size={15} /> {k.label}
-                </span>
+              <div key={k.label} className="db-kpi" style={{ '--k': k.color, '--i': i }}>
+                <div className="db-kpi-top">
+                  <span className="db-kpi-icon">
+                    <Icon name={k.icon} size={18} />
+                  </span>
+                  {delta !== null ? (
+                    <span className={`db-delta ${k.neutral || delta === 0 ? 'flat' : delta > 0 ? 'up' : 'down'}`} title={`vs ${rangeInfo?.previous}`}>
+                      {delta === 0 ? '– 0' : `${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}${k.suffix ?? ''}`}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="db-kpi-label">{k.label}</span>
                 <div className="db-kpi-value">
-                  {k.ring && <Ring value={contracts ? k.value : 0} />}
                   <strong>{!contracts ? '–' : k.text ?? <AnimatedNumber value={k.value} />}</strong>
                   {k.suffix && contracts && <span className="db-kpi-suffix">{k.suffix}</span>}
+                  {k.ring && <Ring value={contracts ? k.value : 0} />}
                 </div>
-                {delta !== null ? (
-                  <span className={`db-delta ${k.neutral || delta === 0 ? 'flat' : delta > 0 ? 'up' : 'down'}`} title={`vs ${rangeInfo?.previous}`}>
-                    {delta === 0 ? 'No change' : `${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}${k.suffix ?? ''}`}
-                    <span className="db-delta-vs"> vs {rangeInfo?.previous}</span>
-                  </span>
-                ) : (
-                  <span className="db-delta flat">{k.hint}</span>
-                )}
+                {k.trend ? <Sparkline values={k.trend} /> : <span className="db-kpi-hint">{k.hint}</span>}
               </div>
             )
           })}
         </section>
-
       </div>
 
       {/* ---------- Needs attention ---------- */}
@@ -366,60 +405,30 @@ export default function Dashboard() {
         <div className="db-card db-activity">
           <div className="db-card-head">
             <div>
-              <h3>Activity</h3>
-              <p className="muted small">Contracts sent {activity.perColumn > 1 ? `per ${activity.perColumn} days` : 'per day'}, by current status</p>
+              <h3>Signing activity</h3>
+              <p className="muted small">Contracts sent and completed {activity.perColumn > 1 ? `per ${activity.perColumn} days` : 'per day'}</p>
             </div>
             <ul className="db-key">
-              {statusRows
-                .filter((s) => s.value || s.id === 'incomplete' || s.id === 'completed')
-                .map((s) => (
-                  <li key={s.id}>
-                    <span className="db-dot" style={{ background: s.color }} /> {s.label}
-                  </li>
-                ))}
+              <li>
+                <span className="db-key-line" style={{ background: '#2563eb' }} /> Sent
+              </li>
+              <li>
+                <span className="db-key-line" style={{ background: '#16a34a' }} /> Completed
+              </li>
             </ul>
           </div>
-          <div className="db-chart" role="img" aria-label="Contracts sent per day">
-            <div className="db-chart-grid" aria-hidden="true">
-              {[activityMax, activityMax / 2, 0].map((v, i) => (
-                <span key={i}>{v}</span>
-              ))}
-            </div>
-            <div className="db-chart-cols">
-              {activity.columns.map((col) => {
-                const day = col.start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-                const tip = `${day}: ${col.total} sent${STATUS_ORDER.filter((s) => col.counts[s])
-                  .map((s) => `\n${CONTRACT_STATUS[s].label}: ${col.counts[s]}`)
-                  .join('')}`
-                return (
-                  <div key={col.start.toISOString()} className="db-col" title={tip}>
-                    <div className="db-col-bar" style={{ height: `${(col.total / activityMax) * 100}%` }}>
-                      {STATUS_ORDER.filter((s) => col.counts[s]).map((s) => (
-                        <span key={s} style={{ flexGrow: col.counts[s], background: STATUS_COLORS[s] }} />
-                      ))}
-                    </div>
-                    <span className="db-col-label">
-                      {activity.columns.length <= 10 && <b>{col.start.toLocaleDateString('en-GB', { weekday: 'short' })}</b>}
-                      {col.start.getDate()}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+          <ActivityChart columns={activity.columns} max={activityMax} perColumn={activity.perColumn} />
         </div>
 
         <div className="db-card db-side">
           <div className="db-card-head">
-            <h3>Status</h3>
-            <span className="muted small">{inRange.length} sent</span>
+            <div>
+              <h3>Contract status</h3>
+              <p className="muted small">Click a status to filter the table</p>
+            </div>
           </div>
-          <div className="db-stack" aria-hidden="true">
-            {inRange.length ? (
-              statusRows.filter((s) => s.value).map((s) => <span key={s.id} style={{ flexGrow: s.value, background: s.color }} />)
-            ) : (
-              <span className="empty" />
-            )}
+          <div className="db-donut-wrap">
+            <Donut rows={statusRows} total={inRange.length} />
           </div>
           <ul className="db-status">
             {statusRows.map((s) => (
@@ -433,23 +442,33 @@ export default function Dashboard() {
               </li>
             ))}
           </ul>
-
         </div>
 
         <div className="db-card db-side">
           <div className="db-card-head">
-            <h3>Signing methods</h3>
-            <span className="muted small">{contracts ? signatures.length : '–'} signatures</span>
+            <div>
+              <h3>Signing methods</h3>
+              <p className="muted small">{contracts ? totalSigned : '–'} signatures in this period</p>
+            </div>
           </div>
           <ul className="db-methods">
             {methodRows.map((m) => (
               <li key={m.id} className={m.value ? '' : 'zero'}>
-                <MethodIcon method={m.id} size={22} />
-                <span className="db-method-name">{m.label}</span>
-                <span className="db-method-bar">
-                  <span style={{ width: `${(m.value / methodMax) * 100}%` }} />
+                <span className="db-method-icon">
+                  <MethodIcon method={m.id} size={20} />
                 </span>
-                <strong>{m.value}</strong>
+                <div className="db-method-body">
+                  <div className="db-method-row">
+                    <span className="db-method-name">{m.label}</span>
+                    <strong>
+                      {m.value}
+                      <span className="db-method-pct">{totalSigned ? ` · ${Math.round((m.value / totalSigned) * 100)}%` : ''}</span>
+                    </strong>
+                  </div>
+                  <span className="db-method-bar">
+                    <span style={{ width: `${(m.value / methodMax) * 100}%` }} />
+                  </span>
+                </div>
               </li>
             ))}
           </ul>
@@ -459,25 +478,9 @@ export default function Dashboard() {
       {/* ---------- Contracts ---------- */}
       <section className="db-card db-contracts">
         <div className="db-contracts-head">
-          <h3>Contracts</h3>
-          <p className="muted small">Sent in the selected period: {rangeInfo?.label.toLowerCase()}</p>
-        </div>
-        <div className="db-toolbar">
-          <div className="db-tabs" role="tablist" aria-label="Filter by status">
-            {TABS.map((s) => (
-              <button
-                key={s}
-                role="tab"
-                aria-selected={statusFilter === s}
-                className={statusFilter === s ? 'on' : ''}
-                style={{ '--tc': STATUS_COLORS[s] ?? 'var(--primary)' }}
-                onClick={() => setStatusFilter(s)}
-              >
-                <span className="db-tab-dot" />
-                {s === 'all' ? 'All' : CONTRACT_STATUS[s].label}
-                <span className="db-tab-count">{s === 'all' ? inRange.length : count(s)}</span>
-              </button>
-            ))}
+          <div className="db-contracts-title">
+            <h3>Contracts</h3>
+            <p className="muted small">Sent in the selected period: {rangeInfo?.label.toLowerCase()}</p>
           </div>
           <label className="db-search">
             <Icon name="search" size={16} />
@@ -489,6 +492,24 @@ export default function Dashboard() {
               aria-label="Search all contract columns"
             />
           </label>
+        </div>
+        <div className="db-toolbar">
+          <div className="seg-tabs db-tabs" role="tablist" aria-label="Filter by status">
+            {TABS.map((s) => (
+              <button
+                key={s}
+                role="tab"
+                aria-selected={statusFilter === s}
+                className={statusFilter === s ? 'on' : ''}
+                style={{ '--tc': STATUS_COLORS[s] ?? 'var(--primary)' }}
+                onClick={() => setStatusFilter(s)}
+              >
+                <span className="db-tab-dot" />
+                {s === 'all' ? 'All' : CONTRACT_STATUS[s].label}
+                <span className="seg-count">{s === 'all' ? inRange.length : count(s)}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="table-wrap db-table">
@@ -622,6 +643,194 @@ function Ring({ value }) {
     <svg className="db-ring" viewBox="0 0 36 36" aria-hidden="true">
       <circle cx="18" cy="18" r="15" className="db-ring-track" />
       <circle cx="18" cy="18" r="15" className="db-ring-fill" pathLength="100" strokeDasharray={`${value} 100`} />
+    </svg>
+  )
+}
+
+// Smooth curve through points (Catmull-Rom converted to cubic Béziers); control points are kept within
+// [0, maxY] so the curve never dips below the baseline between points
+function smoothPath(points, maxY = Infinity) {
+  if (points.length < 2) return ''
+  let d = `M${points[0][0]},${points[0][1]}`
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x0, y0] = points[i - 1] ?? points[i]
+    const [x1, y1] = points[i]
+    const [x2, y2] = points[i + 1]
+    const [x3, y3] = points[i + 2] ?? points[i + 1]
+    const clamp = (v) => Math.min(Math.max(v, 0), maxY)
+    const c1 = [x1 + (x2 - x0) / 6, clamp(y1 + (y2 - y0) / 6)]
+    const c2 = [x2 - (x3 - x1) / 6, clamp(y2 - (y3 - y1) / 6)]
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`
+  }
+  return d
+}
+
+// Small trend line at the bottom of a key-figure card
+function Sparkline({ values }) {
+  const w = 160
+  const h = 40
+  const max = Math.max(...values, 0)
+  const pts = values.map((v, i) => [(i / Math.max(1, values.length - 1)) * w, max ? h - 4 - (v / max) * (h - 10) : h - 4])
+  const line = smoothPath(pts, h - 4)
+  return (
+    <svg className="db-spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <path d={`${line} L${w},${h} L0,${h} Z`} className="db-spark-area" />
+      <path d={line} className="db-spark-line" />
+    </svg>
+  )
+}
+
+// Area chart of contracts sent and completed, with a hover readout per day
+function ActivityChart({ columns, max, perColumn }) {
+  const [hover, setHover] = useState(null)
+  const W = 600
+  const H = 220
+  const x = (i) => (i / Math.max(1, columns.length - 1)) * W
+  const y = (v) => H - (v / max) * H
+  const sent = columns.map((c, i) => [x(i), y(c.total)])
+  const done = columns.map((c, i) => [x(i), y(c.counts.completed)])
+  const sentLine = smoothPath(sent, H)
+  const doneLine = smoothPath(done, H)
+  const col = hover === null ? null : columns[hover]
+  const pct = (i) => (columns.length > 1 ? (i / (columns.length - 1)) * 100 : 50)
+  const label = (c) =>
+    perColumn > 1 ? c.start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : c.start.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' })
+  return (
+    <div className="db-area" role="img" aria-label="Contracts sent and completed per day">
+      <div className="db-area-grid" aria-hidden="true">
+        {[max, max / 2, 0].map((v, i) => (
+          <span key={i}>{v}</span>
+        ))}
+      </div>
+      <div className="db-area-plot" onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="db-grad-sent" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#2563eb" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#2563eb" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="db-grad-done" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#16a34a" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#16a34a" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={`${sentLine} L${W},${H} L0,${H} Z`} fill="url(#db-grad-sent)" />
+          <path d={`${doneLine} L${W},${H} L0,${H} Z`} fill="url(#db-grad-done)" />
+          <path d={sentLine} className="db-area-line sent" />
+          <path d={doneLine} className="db-area-line done" />
+        </svg>
+        {col && (
+          <>
+            <span className="db-area-cursor" style={{ left: `${pct(hover)}%` }} />
+            <span className="db-area-dot sent" style={{ left: `${pct(hover)}%`, top: `${(1 - col.total / max) * 100}%` }} />
+            <span className="db-area-dot done" style={{ left: `${pct(hover)}%`, top: `${(1 - col.counts.completed / max) * 100}%` }} />
+            <div className={`db-area-tip ${pct(hover) > 70 ? 'left' : ''}`} style={{ left: `${pct(hover)}%` }}>
+              <strong>{col.start.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</strong>
+              <span>
+                <i style={{ background: '#2563eb' }} /> Sent <b>{col.total}</b>
+              </span>
+              <span>
+                <i style={{ background: '#16a34a' }} /> Completed <b>{col.counts.completed}</b>
+              </span>
+              {col.counts.incomplete > 0 && (
+                <span>
+                  <i style={{ background: '#f59e0b' }} /> In progress <b>{col.counts.incomplete}</b>
+                </span>
+              )}
+            </div>
+          </>
+        )}
+        <div className="db-area-hits">
+          {columns.map((c, i) => (
+            <span key={c.start.toISOString()} onMouseEnter={() => setHover(i)} />
+          ))}
+        </div>
+      </div>
+      <div className="db-area-labels" aria-hidden="true">
+        {columns.map((c, i) => (
+          <span key={c.start.toISOString()} className={hover === i ? 'on' : ''} style={{ left: `${pct(i)}%` }}>
+            {columns.length > 12 && i % Math.ceil(columns.length / 8) !== 0 ? '' : label(c)}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// Donut of contracts by status, total in the middle
+function Donut({ rows, total }) {
+  let offset = 0
+  return (
+    <div className="db-donut">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="48" className="db-donut-track" />
+        {total > 0 &&
+          rows
+            .filter((r) => r.value)
+            .map((r) => {
+              const share = (r.value / total) * 100
+              const gap = rows.filter((x) => x.value).length > 1 ? 1.2 : 0
+              const el = (
+                <circle
+                  key={r.id}
+                  cx="60"
+                  cy="60"
+                  r="48"
+                  pathLength="100"
+                  stroke={r.color}
+                  strokeDasharray={`${Math.max(0, share - gap)} ${100 - Math.max(0, share - gap)}`}
+                  strokeDashoffset={-offset}
+                  className="db-donut-slice"
+                />
+              )
+              offset += share
+              return el
+            })}
+      </svg>
+      <div className="db-donut-center">
+        <strong>{total}</strong>
+        <span>contracts</span>
+      </div>
+    </div>
+  )
+}
+
+// Hero illustration: a contract with a signature, a pen and a verified badge
+function HeroArt() {
+  return (
+    <svg className="db-hero-art" viewBox="0 0 220 170" aria-hidden="true">
+      <defs>
+        <linearGradient id="db-art-doc" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#eef4ff" />
+        </linearGradient>
+        <linearGradient id="db-art-badge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#22c55e" />
+          <stop offset="100%" stopColor="#15803d" />
+        </linearGradient>
+        <linearGradient id="db-art-pen" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#3b82f6" />
+          <stop offset="100%" stopColor="#1e3a8a" />
+        </linearGradient>
+      </defs>
+      <circle cx="170" cy="40" r="34" fill="#dbeafe" opacity="0.7" />
+      <circle cx="40" cy="140" r="22" fill="#e0e7ff" opacity="0.8" />
+      <rect x="62" y="22" width="104" height="132" rx="10" fill="#c7d7fb" opacity="0.55" transform="rotate(6 114 88)" />
+      <rect x="56" y="18" width="104" height="132" rx="10" fill="url(#db-art-doc)" stroke="#cbd5e1" />
+      <rect x="70" y="34" width="52" height="7" rx="3.5" fill="#2563eb" opacity="0.85" />
+      <rect x="70" y="50" width="76" height="5" rx="2.5" fill="#cbd5e1" />
+      <rect x="70" y="61" width="68" height="5" rx="2.5" fill="#cbd5e1" />
+      <rect x="70" y="72" width="72" height="5" rx="2.5" fill="#cbd5e1" />
+      <rect x="70" y="83" width="50" height="5" rx="2.5" fill="#cbd5e1" />
+      <path d="M72 122 C 80 104, 88 132, 96 116 S 110 108, 116 120 S 128 126, 140 112" fill="none" stroke="#1e3a8a" strokeWidth="2.6" strokeLinecap="round" className="db-art-sign" />
+      <line x1="70" y1="132" x2="146" y2="132" stroke="#94a3b8" strokeDasharray="3 3" />
+      <g transform="rotate(38 158 104)">
+        <rect x="150" y="64" width="13" height="56" rx="4" fill="url(#db-art-pen)" />
+        <path d="M150 120 L163 120 L156.5 134 Z" fill="#1e293b" />
+        <rect x="150" y="64" width="13" height="9" rx="3" fill="#93c5fd" />
+      </g>
+      <circle cx="160" cy="140" r="17" fill="url(#db-art-badge)" stroke="#fff" strokeWidth="3" />
+      <path d="M152 140 l5.5 5.5 L168 134" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

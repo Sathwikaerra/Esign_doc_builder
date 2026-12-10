@@ -31,7 +31,7 @@
   --soft-grad: linear-gradient(135deg, color-mix(in srgb, var(--g1) 12%, var(--surface)), color-mix(in srgb, var(--g2) 12%, var(--surface)));
   --rail-w: 72px;
   --rail-expanded: 232px;
-  --header-h: 72px;
+  --header-h: 56px;
   font-family: 'Plus Jakarta Sans', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   font-size: 15px;
@@ -258,7 +258,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--p
   height: var(--header-h); display: flex; align-items: center; justify-content: flex-end; gap: 12px;
   padding: 0 28px; position: sticky; top: 0; z-index: 20;
   background: color-mix(in srgb, var(--surface) 75%, transparent); backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border); margin-bottom: 22px;
+  border-bottom: 1px solid var(--border); margin-bottom: 18px;
 }
 .menu-toggle { display: none; margin-right: auto; }
 .header-right { display: flex; align-items: center; gap: 14px; }
@@ -279,7 +279,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--p
 .session-timer.warn > .icon { background: #ffe4e9; color: var(--red); }
 .user-wrap { position: relative; }
 .avatar {
-  width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
+  width: 36px; height: 36px; border-radius: 50%; border: none; cursor: pointer;
   background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 0.82rem;
 }
 .user-menu {
@@ -876,7 +876,7 @@ a.btn:hover { text-decoration: none; }
   .side-panel.card { position: static; max-height: none; }
 }
 @media (max-width: 768px) {
-  :root { --header-h: 64px; }
+  :root { --header-h: 52px; }
   .app-main, .sidebar-expanded .app-main { margin-left: 0; }
   .sidebar { transform: translateX(-100%); transition: transform 0.2s; width: var(--rail-expanded); }
   .sidebar .nav-label { display: inline; }
